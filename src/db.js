@@ -55,6 +55,8 @@ const DEFAULTS = {
   daily_cards: { side_task_ids: [], reasons: {}, rerolls: 0, created_by: 'app' },
   api_tokens: { revoked: false },
   events: { all_day: false, source: 'app' },
+  routines: { active: true, sort: 0, duration_min: 30, weekdays: [1, 2, 3, 4, 5, 6, 7] },
+  plan_blocks: { done: false, art: 'sonstiges', source: 'app' },
 };
 
 export function demoBackend() {
@@ -131,9 +133,14 @@ function seedDemo() {
                [tasks[1].id]: 'Kurz, aber in 2 Tagen fällig.',
                [tasks[3].id]: 'Bringt dein Halbmarathon-Ziel voran und passt zu mittlerer Energie.' },
     summary: 'Heute zählt die Abrechnung. Dazu zwei schnelle Dinge, die dich entlasten.', rerolls: 0, created_by: 'claude' });
+  const routines = [
+    mk({ title: 'Morgenroutine', area_id: A('Körper'), start_time: '07:00', duration_min: 30, weekdays: [1, 2, 3, 4, 5, 6, 7], active: true, sort: 0 }),
+    mk({ title: 'Inbox leeren', area_id: A('Beruf'), start_time: null, duration_min: 15, weekdays: [1, 2, 3, 4, 5], active: true, sort: 1 }),
+    mk({ title: 'Laufen', area_id: A('Körper'), start_time: '18:00', duration_min: 60, weekdays: [1, 3, 5], active: true, sort: 2 }),
+  ];
   const past = new Date(Date.now() - 4 * 864e5).toISOString();
   const xp = [mk({ area_id: A('Körper'), amount: 120, reason: 'Demo', created_at: past }), mk({ area_id: A('Beruf'), amount: 260, reason: 'Demo', created_at: past }),
               mk({ area_id: A('Kreativ'), amount: 60, reason: 'Demo', created_at: past })];
   return { areas, goals: [g1, g1a, g1b, g2], quests: [q1, q2], tasks, events: [ev, evToday], inbox: [inb1, inb2, inb3],
-           parsed_items: [parsed, frage], daily_cards: [card], xp_events: xp, reviews: [], api_tokens: [], identity: [], recurrences: [] };
+           parsed_items: [parsed, frage], daily_cards: [card], xp_events: xp, reviews: [], api_tokens: [], identity: [], recurrences: [], routines, plan_blocks: [], settings: [] };
 }

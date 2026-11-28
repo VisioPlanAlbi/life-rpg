@@ -2,9 +2,9 @@
 import { useEffect, useState } from 'preact/hooks';
 import { supabaseBackend, demoBackend } from './db.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { today, addDays, DEFAULT_AREAS, pickCard, xpForTask, XP, randomToken, sha256hex } from './logic.js';
+import { today, addDays, DEFAULT_AREAS, pickCard, xpForTask, XP, randomToken, sha256hex, buildPlan } from './logic.js';
 
-const EMPTY = { areas: [], goals: [], quests: [], tasks: [], events: [], inbox: [], parsed: [], card: null, xp: [], tokens: [] };
+const EMPTY = { areas: [], goals: [], quests: [], tasks: [], events: [], inbox: [], parsed: [], card: null, xp: [], tokens: [], routines: [], plan: [], settings: null };
 
 export const state = {
   phase: 'boot',            // boot | setup | login | app
@@ -87,7 +87,7 @@ export async function load() {
   const b = db(); if (!b) return;
   try {
     const T = today(), since14 = new Date(Date.now() - 14 * 864e5).toISOString(), since7 = new Date(Date.now() - 7 * 864e5).toISOString();
-    let [areas, goals, quests, tasks, events, inbox, parsed, cards, xp, tokens] = await Promise.all([
+    let [areas, goals, quests, tasks, events, inbox, parsed, cards, xp, tokens, routines, plan, settings] = await Promise.all([
       b.select('areas', { order: ['sort'] }),
       b.select('goals', { neq: { status: 'archiviert' }, order: ['sort'] }),
       b.select('quests', { neq: { status: 'archiviert' } }),
@@ -98,9 +98,12 @@ export async function load() {
       b.select('daily_cards', { eq: { day: T } }),
       b.select('xp_events', {}),
       b.select('api_tokens', { order: ['created_at'] }),
+      b.select('routines', { order: ['sort'] }).catch(() => []),
+      b.select('plan_blocks', { eq: { day: T }, order: ['starts_at'] }).catch(() => []),
+      b.select('settings', {}).catch(() => []),
     ]);
     if (!areas.length) areas = await seedAreas();
-    set({ data: { areas, goals, quests, tasks, events, inbox, parsed, card: cards[0] || null, xp, tokens }, lastLoad: Date.now() });
+    set({ data: { areas, goals, quests, tasks, events, inbox, parsed, card: cards[0] || null, xp, tokens, routines, plan, settings: settings[0] || null }, lastLoad: Date.now() });
   } catch (e) { fail(e); }
 }
 
@@ -323,6 +326,65 @@ export async function exportAll() {
   const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `life-rpg-${today()}.json` });
   a.click(); URL.revokeObjectURL(a.href);
+}
+
+// ---------- Tagesplan & Routinen ----------
+export const daySettings = () => ({ day_start: (state.data.settings?.day_start || '07:00').slice(0, 5), day_end: (state.data.settings?.day_end || '22:00').slice(0, 5) });
+
+export async function autoPlan() {
+  try {
+    const T = today(), card = currentCard(), d = state.data;
+    const inCard = [card.main_task_id, ...card.side_task_ids].filter(Boolean);
+    const due = d.tasks.filter(t => t.status === 'offen' && t.kind === 'aufgabe' && t.due_date && t.due_date <= T && !inCard.includes(t.id))
+      .sort((a, b) => b.importance - a.importance || (a.due_date < b.due_date ? -1 : 1));
+    const tasks = [...inCard.map(taskById).filter(t => t && t.status === 'offen'), ...due];
+    const now = new Date(), s = daySettings();
+    const blocks = buildPlan({ day: T, nowMin: now.getHours() * 60 + now.getMinutes(), dayStart: s.day_start, dayEnd: s.day_end,
+      events: d.events, routines: d.routines, tasks });
+    const keep = d.plan.filter(b => b.done);
+    for (const b of d.plan.filter(b => !b.done)) await db().remove('plan_blocks', b.id);
+    const saved = [];
+    for (const b of blocks) saved.push(await db().insert('plan_blocks', { ...b, source: 'app' }));
+    set({ data: { ...state.data, plan: [...keep, ...saved].sort((a, b) => (a.starts_at < b.starts_at ? -1 : 1)) } });
+    toast(blocks.length ? `Plan erstellt: ${blocks.length} Blöcke.` : 'Heute ist kein Platz mehr frei.');
+  } catch (e) { fail(e); }
+}
+
+export async function clearPlan() {
+  try {
+    for (const b of state.data.plan.filter(b => !b.done)) await db().remove('plan_blocks', b.id);
+    set({ data: { ...state.data, plan: state.data.plan.filter(b => b.done) } });
+  } catch (e) { fail(e); }
+}
+
+export async function toggleBlock(b) {
+  try {
+    const done = !b.done;
+    const t = b.task_id && taskById(b.task_id);
+    if (t) { if (done && t.status !== 'erledigt') await completeTask(t); if (!done && t.status === 'erledigt') await reopenTask(t); }
+    patchList('plan', await db().update('plan_blocks', b.id, { done }));
+    if (!t && b.art === 'routine') { // Routinen geben kleine XP
+      const xp = await db().insert('xp_events', { area_id: b.area_id, amount: done ? XP.kurz : -XP.kurz, reason: `Routine: ${b.title}` });
+      set({ data: { ...state.data, xp: [...state.data.xp, xp] } });
+      if (done) toast(`+${XP.kurz} XP · Routine`, 'xp');
+    }
+  } catch (e) { fail(e); }
+}
+
+export async function saveRoutine(id, patch) {
+  try { const row = id ? await db().update('routines', id, patch) : await db().insert('routines', patch); patchList('routines', row); return row; }
+  catch (e) { fail(e); }
+}
+export async function deleteRoutine(r) {
+  try { await db().remove('routines', r.id); set({ data: { ...state.data, routines: state.data.routines.filter(x => x.id !== r.id) } }); }
+  catch (e) { fail(e); }
+}
+export async function saveSettings(patch) {
+  try {
+    const cur = state.data.settings;
+    const row = cur?.id ? await db().update('settings', cur.id, patch) : await db().insert('settings', { ...daySettings(), ...patch });
+    set({ data: { ...state.data, settings: row } });
+  } catch (e) { fail(e); }
 }
 
 export const openSheet = (type, props = {}) => set({ sheet: { type, ...props } });

@@ -125,3 +125,71 @@ export async function sha256hex(s) {
 }
 
 export const uuid = () => crypto.randomUUID();
+
+// ---------- Tagesplan ----------
+export const EFFORT_MIN = { kurz: 20, mittel: 45, lang: 90 };
+export const WEEKDAYS = [[1, 'Mo'], [2, 'Di'], [3, 'Mi'], [4, 'Do'], [5, 'Fr'], [6, 'Sa'], [7, 'So']];
+export const isoWeekday = (day = today()) => { const d = new Date(day + 'T12:00:00').getDay(); return d === 0 ? 7 : d; };
+export const toMin = hhmm => { const [h, m] = String(hhmm || '0:0').slice(0, 5).split(':').map(Number); return h * 60 + (m || 0); };
+export const fmtMin = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+export const atMin = (day, m) => new Date(`${day}T${fmtMin(m)}:00`).toISOString();
+
+// Minute des Tages (0–1440) eines Zeitpunkts, begrenzt auf den Tag
+function minuteOf(iso, day) {
+  const d = new Date(iso);
+  if (ymd(d) < day) return 0;
+  if (ymd(d) > day) return 1440;
+  return d.getHours() * 60 + d.getMinutes();
+}
+
+// Einfacher Planer ohne Claude: Termine sind fest, Routinen zur Wunschzeit,
+// dann Hauptquest, Nebenquests, Fälliges in die frühesten freien Lücken. Max. 75 % der freien Zeit.
+export function buildPlan({ day, nowMin = 0, dayStart = '07:00', dayEnd = '22:00', events = [], routines = [], tasks = [], gap = 10 }) {
+  const start = Math.max(toMin(dayStart), Math.ceil(nowMin / 15) * 15);
+  const end = toMin(dayEnd);
+  const busy = events.filter(e => !e.all_day).map(e => {
+    const s = minuteOf(e.starts_at, day);
+    return [s, e.ends_at ? minuteOf(e.ends_at, day) : s + 60];
+  });
+  const blocks = [];
+  const fits = (s, dur) => s >= start && s + dur <= end && busy.every(([a, b]) => s + dur + gap <= a || s >= b + gap);
+  const findSlot = (from, dur, until = end) => {
+    for (let t = Math.max(from, start); t + dur <= until; t += 5) if (fits(t, dur)) return t;
+    return null;
+  };
+  const add = (s, dur, b) => { busy.push([s, s + dur]); blocks.push({ ...b, s, e: s + dur }); };
+  const freeBefore = (() => { // freie Zeit im Rahmen, ohne Termine
+    let free = Math.max(0, end - start);
+    for (const [a, b] of busy) free -= Math.max(0, Math.min(b, end) - Math.max(a, start));
+    return free;
+  })();
+  let budget = Math.round(freeBefore * 0.75);
+
+  const wd = isoWeekday(day);
+  const todays = routines.filter(r => r.active !== false && (r.weekdays || []).includes(wd));
+  // 1. Routinen mit Wunschzeit (verpasste Wunschzeiten fallen weg)
+  for (const r of todays.filter(r => r.start_time).sort((a, b) => toMin(a.start_time) - toMin(b.start_time))) {
+    const want = toMin(r.start_time);
+    if (want < start - 30) continue;
+    const s = findSlot(want, r.duration_min);
+    if (s != null) { add(s, r.duration_min, { title: r.title, art: 'routine', routine_id: r.id, area_id: r.area_id }); budget -= r.duration_min; }
+  }
+  // 2. Mittagspause, falls keine Routine dafür existiert
+  if (!todays.some(r => /mittag|essen|lunch/i.test(r.title)) && start < 13 * 60 + 30) {
+    const s = findSlot(12 * 60, 45, 15 * 60);
+    if (s != null) add(s, 45, { title: 'Mittagspause', art: 'pause' });
+  }
+  // 3. Aufgaben in Reihenfolge der Wichtigkeit
+  for (const t of tasks) {
+    const dur = EFFORT_MIN[t.effort] || 45;
+    if (dur > budget) continue;
+    const s = findSlot(start, dur);
+    if (s != null) { add(s, dur, { title: t.title, art: 'aufgabe', task_id: t.id, area_id: t.area_id }); budget -= dur; }
+  }
+  // 4. Flexible Routinen in die nächste Lücke
+  for (const r of todays.filter(r => !r.start_time)) {
+    const s = findSlot(start, r.duration_min);
+    if (s != null) add(s, r.duration_min, { title: r.title, art: 'routine', routine_id: r.id, area_id: r.area_id });
+  }
+  return blocks.sort((a, b) => a.s - b.s).map(({ s, e, ...b }) => ({ ...b, day, starts_at: atMin(day, s), ends_at: atMin(day, e) }));
+}

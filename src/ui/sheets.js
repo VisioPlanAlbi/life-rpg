@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { html } from './common.js';
-import { state, closeSheet, capture, saveTask, letGo, confirmParsed, saveGoal, saveQuest, createToken, toast } from '../store.js';
+import { state, closeSheet, capture, saveTask, letGo, confirmParsed, saveGoal, saveQuest, createToken, toast, saveRoutine, deleteRoutine } from '../store.js';
+import { WEEKDAYS } from '../logic.js';
 import { SUPABASE_URL, SHORTCUT_NAME } from '../config.js';
 import { useSpeech, speechSupported, startListening, stopListening, resetSpeech, speechErrorText, isIOS } from '../speech.js';
 import { APP_VERSION } from '../version.js';
@@ -165,6 +166,37 @@ function QuestSheet({ id, preset }) {
   </div>`;
 }
 
+// ---------- Routine ----------
+function RoutineSheet({ id }) {
+  const r = id ? state.data.routines.find(x => x.id === id) : null;
+  const [f, setF] = useState(() => ({ title: '', area_id: null, start_time: '', duration_min: 30, weekdays: [1, 2, 3, 4, 5, 6, 7], notes: '', active: true,
+    ...(r || {}), start_time: r?.start_time ? r.start_time.slice(0, 5) : '' }));
+  const up = (k, v) => setF(x => ({ ...x, [k]: v }));
+  const toggleDay = n => up('weekdays', f.weekdays.includes(n) ? f.weekdays.filter(x => x !== n) : [...f.weekdays, n].sort());
+  const save = async () => {
+    if (!f.title.trim()) return toast('Titel fehlt.');
+    if (!f.weekdays.length) return toast('Mindestens einen Wochentag wählen.');
+    await saveRoutine(id, { title: f.title.trim(), area_id: f.area_id || null, start_time: f.start_time || null,
+      duration_min: Number(f.duration_min) || 30, weekdays: f.weekdays, notes: f.notes || null, active: f.active });
+    closeSheet();
+  };
+  return html`<div>
+    <h2>🔁 Routine</h2>
+    <${Field} label="Titel"><input value=${f.title} onInput=${e => up('title', e.target.value)} placeholder="z. B. Morgenroutine, Sport, Inbox leeren" /><//>
+    <${Field} label="Bereich"><${AreaSelect} value=${f.area_id} onChange=${v => up('area_id', v)} /><//>
+    <div class="field-row">
+      <${Field} label="Wunschzeit (leer = flexibel)"><input type="time" value=${f.start_time} onInput=${e => up('start_time', e.target.value)} /><//>
+      <${Field} label="Dauer (Min.)"><input type="number" min="5" max="600" step="5" value=${f.duration_min} onInput=${e => up('duration_min', e.target.value)} /><//>
+    </div>
+    <${Field} label="Dauer"><${Choice} value=${Number(f.duration_min)} onChange=${v => up('duration_min', v)} options=${[[10, '10'], [15, '15'], [30, '30'], [45, '45'], [60, '60'], [90, '90 Min.']]} /><//>
+    <${Field} label="Wochentage"><div class="choice">${WEEKDAYS.map(([n, l]) => html`<button type="button" class=${`chip ${f.weekdays.includes(n) ? 'on' : ''}`} onClick=${() => toggleDay(n)}>${l}</button>`)}</div><//>
+    <div class="sheet-actions">
+      ${r && html`<button class="btn ghost danger" onClick=${async () => { if (confirm('Routine löschen?')) { await deleteRoutine(r); closeSheet(); } }}>Löschen</button>`}
+      <button class="btn" onClick=${save}>Speichern</button>
+    </div>
+  </div>`;
+}
+
 // ---------- Neuer Schlüssel ----------
 function NewTokenSheet({ kind }) {
   const [name, setName] = useState(kind === 'agent' ? 'Claude-Routine' : 'iPhone');
@@ -188,7 +220,7 @@ function NewTokenSheet({ kind }) {
   </div>`;
 }
 
-const SHEETS = { capture: CaptureSheet, task: TaskSheet, goal: GoalSheet, quest: QuestSheet, newToken: NewTokenSheet };
+const SHEETS = { capture: CaptureSheet, task: TaskSheet, goal: GoalSheet, quest: QuestSheet, newToken: NewTokenSheet, routine: RoutineSheet };
 
 export function Sheet() {
   const s = state.sheet;

@@ -77,6 +77,14 @@ an. Wünscht der Nutzer eine Änderung in einem anderen Kalender, lege stattdess
 Lesen darf der Team-Kalender „VisioPlan“ (wichtige Termine des ganzen Startups): seine Termine der nächsten 14 Tage
 fließen in Tageskarte und Vorbereitungs-Vorschläge ein, werden aber nicht in die App übernommen.
 
+Der Kalender **„Life-RPG Tagesplan“** gehört dem Kurzbefehl „Tagesplan in Kalender“: Er spiegelt nur die
+Tagesplan-Blöcke der App (`tagesplan_heute`). Nicht lesen, nicht übernehmen, nicht ändern – seine Einträge sind
+keine Termine. Erkennbar auch an der Notiz „Life-RPG Tagesplan“, egal in welchem Kalender.
+
+**Tagesplan:** Den macht der Nutzer morgens selbst mit der Sekretärin oder per Knopf in der App. Die Routine legt
+keinen Tagesplan an und überschreibt keinen. Gibt es `tagesplan_heute`, passt die Tageskarte dazu (Hauptquest =
+Aufgabe aus dem Plan, wenn möglich). Routinen (`routinen`) sind keine Aufgaben – nie als Aufgabe anlegen.
+
 **Eintragen (aus der Inbox erkannte Termine):**
 - Ist der Termin eindeutig (Datum + Uhrzeit oder klar ganztägig): im Hauptkalender anlegen.
   - **Private Termine** (alle Bereiche außer Beruf & Karriere): Sichtbarkeit **privat** (`visibility: private`),

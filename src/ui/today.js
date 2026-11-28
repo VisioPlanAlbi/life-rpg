@@ -1,7 +1,60 @@
 import { html, AreaTag, Due, Check, TaskRow, Section, Empty } from './common.js';
-import { state, currentCard, taskById, areaById, completeTask, reopenTask, setEnergy, reroll, openSheet, xpToday, setTab, promoteToMain } from '../store.js';
+import { state, currentCard, taskById, areaById, completeTask, reopenTask, setEnergy, reroll, openSheet, xpToday, setTab, promoteToMain,
+  autoPlan, clearPlan, toggleBlock } from '../store.js';
 import { today, daysBetween, timeOf, greeting, longDate, XP } from '../logic.js';
-import { ROUTINE_TIMES } from '../config.js';
+import { ROUTINE_TIMES, PLAN_SHORTCUT, CALENDAR_SHORTCUT } from '../config.js';
+import { isIOS } from '../speech.js';
+
+const runShortcut = name => `shortcuts://run-shortcut?name=${encodeURIComponent(name)}`;
+const ART_ICON = { routine: '🔁', aufgabe: '⚔️', pause: '☕', fokus: '🎯', sonstiges: '•', termin: '📅' };
+
+// Tagesplan: Blöcke und feste Termine auf einem Zeitstrahl
+function DayPlan({ events, card }) {
+  const blocks = state.data.plan;
+  const now = Date.now();
+  if (!blocks.length) return html`<div class="plan-empty">
+    <div class="plan-empty-title">🗓️ Noch kein Tagesplan</div>
+    <div class="muted small">Routinen, Quests und Fälliges bekommen feste Zeiten – um deine Termine herum.</div>
+    <div class="btn-row">
+      ${isIOS && html`<a class="btn small" href=${runShortcut(PLAN_SHORTCUT)}>🎙️ Mit Sekretärin planen</a>`}
+      <button class=${`btn small ${isIOS ? 'ghost' : ''}`} onClick=${autoPlan}>⚡ Automatisch planen</button>
+    </div>
+    ${!state.data.routines.length && html`<button class="link" onClick=${() => setTab('ich')}>Routinen anlegen (unter „Ich“) →</button>`}
+  </div>`;
+
+  const rows = [
+    ...blocks.map(b => ({ k: b.id, b, s: b.starts_at, e: b.ends_at })),
+    ...events.filter(e => !e.all_day).map(e => ({ k: e.id, ev: e, s: e.starts_at, e: e.ends_at || new Date(new Date(e.starts_at).getTime() + 36e5).toISOString() })),
+  ].sort((a, b) => (a.s < b.s ? -1 : 1));
+  const allDay = events.filter(e => e.all_day);
+  const doneN = blocks.filter(b => b.done || (b.task_id && taskById(b.task_id)?.status === 'erledigt')).length;
+
+  return html`<div class="plan">
+    ${allDay.map(e => html`<div class="plan-row event"><span class="plan-time">ganztags</span><span class="plan-icon">📅</span><span class="plan-title">${e.title}</span></div>`)}
+    ${rows.map(({ k, b: raw, ev, s, e }) => {
+      // Aufgabe woanders abgehakt (z. B. auf der Quest-Karte) = Block erledigt
+      const b = raw && { ...raw, done: raw.done || (!!raw.task_id && taskById(raw.task_id)?.status === 'erledigt') };
+      const past = new Date(e).getTime() < now, cur = new Date(s).getTime() <= now && !past;
+      const a = areaById(b?.area_id || ev?.area_id);
+      const main = b?.task_id && b.task_id === card.main_task_id;
+      return html`<div key=${k} class=${`plan-row ${ev ? 'event' : ''} ${past ? 'past' : ''} ${cur ? 'now' : ''} ${b?.done ? 'is-done' : ''}`}
+          style=${a ? `--c:${a.color}` : ''} onClick=${() => b?.task_id && openSheet('task', { id: b.task_id })}>
+        <span class="plan-time">${timeOf(s)}<small>${timeOf(e)}</small></span>
+        <span class="plan-icon">${ev ? '📅' : main ? '⚔️' : b.task_id && card.side_task_ids.includes(b.task_id) ? '🗡️' : ART_ICON[b.art] || '•'}</span>
+        <span class="plan-title">${ev ? ev.title : b.title}${cur ? html` <em class="plan-now">jetzt</em>` : ''}</span>
+        ${b && html`<${Check} done=${b.done} onClick=${() => toggleBlock(b)} />`}
+      </div>`;
+    })}
+    <div class="plan-foot">
+      <span class="muted small">${doneN}/${blocks.length} erledigt</span>
+      <span class="grow"></span>
+      ${isIOS && html`<a class="link" href=${runShortcut(CALENDAR_SHORTCUT)}>📅 In Kalender</a>`}
+      ${isIOS && html`<a class="link" href=${runShortcut(PLAN_SHORTCUT)}>🎙️ Umplanen</a>`}
+      <button class="link" onClick=${() => confirm('Offene Blöcke verwerfen und neu berechnen?') && autoPlan()}>⚡ Neu</button>
+      <button class="link danger" onClick=${() => confirm('Tagesplan löschen? Abgehakte Blöcke bleiben.') && clearPlan()}>Löschen</button>
+    </div>
+  </div>`;
+}
 
 function QuestCard({ t, main, reason, index, canReroll }) {
   if (!t) return null;
@@ -81,7 +134,9 @@ export function Today() {
         </div>`
       : html`<${Empty} icon="🌱">Keine offenen Aufgaben. Sprich etwas ein – unten rechts.<//>`}
 
-    ${events.length > 0 && html`<${Section} title="Termine heute">
+    <${Section} title="Tagesplan"><${DayPlan} events=${events} card=${card} /><//>
+
+    ${events.length > 0 && !state.data.plan.length && html`<${Section} title="Termine heute">
       ${events.map(e => html`<div class="event-row">
         <span class="event-time">${e.all_day ? 'ganztags' : timeOf(e.starts_at)}</span>
         <span class="event-title">${e.title}</span>

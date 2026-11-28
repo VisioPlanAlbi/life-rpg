@@ -1,6 +1,6 @@
 import { html, Section, Bar } from './common.js';
-import { state, totalXp, xpByArea, openSheet, revokeToken, exportAll, signOut, leaveDemo, saveArea } from '../store.js';
-import { levelInfo } from '../logic.js';
+import { state, totalXp, xpByArea, openSheet, revokeToken, exportAll, signOut, leaveDemo, saveArea, saveRoutine, saveSettings, daySettings, areaById } from '../store.js';
+import { levelInfo, WEEKDAYS } from '../logic.js';
 import { APP_VERSION } from '../version.js';
 
 export function Me() {
@@ -37,6 +37,21 @@ export function Me() {
         </div>`;
       })}
       <p class="muted small">Tippen zum Umbenennen. Das Rad des Lebens mit Selbsteinschätzung kommt in Phase 3.</p>
+    <//>
+
+    <${Section} title="Routinen & Tagesplan" right=${html`<button class="link" onClick=${() => openSheet('routine')}>＋ Routine</button>`}>
+      ${data.routines.length === 0 && html`<p class="muted small">Noch keine Routinen. Lege wiederkehrende Blöcke an, z. B. Morgenroutine 7:00 (30 Min.), Sport, Inbox leeren.</p>`}
+      ${[...data.routines].sort((a, b) => (a.start_time || '99') < (b.start_time || '99') ? -1 : 1).map(r => html`<div key=${r.id} class=${`routine-row ${r.active ? '' : 'off'}`} onClick=${() => openSheet('routine', { id: r.id })}>
+        <span class="routine-time">${r.start_time ? r.start_time.slice(0, 5) : 'flexibel'}</span>
+        <div class="grow"><div>${areaById(r.area_id)?.icon || ''} ${r.title}</div>
+          <div class="muted small">${r.duration_min} Min. · ${r.weekdays.length === 7 ? 'täglich' : WEEKDAYS.filter(([n]) => r.weekdays.includes(n)).map(([, l]) => l).join(' ')}</div></div>
+        <button class="link" onClick=${e => { e.stopPropagation(); saveRoutine(r.id, { active: !r.active }); }}>${r.active ? 'Pausieren' : 'Aktivieren'}</button>
+      </div>`)}
+      <div class="field-row">
+        <label class="field"><span>Mein Tag beginnt</span><input type="time" value=${daySettings().day_start} onChange=${e => e.target.value && saveSettings({ day_start: e.target.value })} /></label>
+        <label class="field"><span>und endet</span><input type="time" value=${daySettings().day_end} onChange=${e => e.target.value && saveSettings({ day_end: e.target.value })} /></label>
+      </div>
+      <p class="muted small">Daraus entsteht morgens dein Tagesplan – mit der Sekretärin (Kurzbefehl „Tagesplan“) oder automatisch auf „Heute“.</p>
     <//>
 
     ${backend.kind === 'supabase' && html`<${Section} title="Schlüssel für Kurzbefehl, Widget und Claude">
