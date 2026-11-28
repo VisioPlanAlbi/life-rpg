@@ -539,6 +539,97 @@ begin
   return jsonb_build_object('ok', true, 'angelegt', n_created, 'befehle', n_cmd, 'refs', refs, 'fehler', errors);
 end $$;
 
+-- =====================================================================
+-- Sprach-Gespräch per Kurzbefehl ("Claude fragen" hat kein Gedächtnis):
+-- chat_start liefert Anweisungen + aktuellen Stand als Text, der Kurzbefehl hängt den
+-- Gesprächsverlauf an. chat_speichern nimmt Claudes Schluss-Antwort (JSON) und speichert sie.
+-- Schlüssel: ein "Claude-Schlüssel" aus der App (Art agent).
+-- =====================================================================
+create or replace function public.chat_start(p_token text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare uid uuid; today date := (now() at time zone 'Europe/Berlin')::date; ctx text; head text; save text;
+begin
+  uid := _token_user(p_token, array['agent']);
+
+  ctx := 'Heute ist ' || to_char(today, 'DD.MM.YYYY') || ' (ISO-Wochentag ' || extract(isodow from today) || '), '
+      || to_char(now() at time zone 'Europe/Berlin', 'HH24:MI') || ' Uhr.' || chr(10)
+    || chr(10) || 'LEBENSBEREICHE:' || chr(10) || coalesce((select string_agg('- ' || name || ' [' || id || ']', chr(10) order by sort)
+         from areas where user_id = uid), '-')
+    || chr(10) || chr(10) || 'JAHRESZIELE MIT MEILENSTEINEN:' || chr(10) || coalesce((select string_agg(
+         '- ' || g.title || ' (' || g.year || ', ' || g.status || coalesce(', ' || a.name, '') || ') [' || g.id || ']'
+         || coalesce((select string_agg(chr(10) || '    - Meilenstein: ' || m.title || ' (' || m.status
+              || coalesce(', bis ' || to_char(m.target_date, 'DD.MM.YYYY'), '') || ') [' || m.id || ']', '' order by m.sort, m.created_at)
+              from goals m where m.parent_id = g.id and m.status <> 'archiviert'), ''),
+         chr(10) order by g.year, g.sort, g.created_at)
+         from goals g left join areas a on a.id = g.area_id
+         where g.user_id = uid and g.parent_id is null and g.status <> 'archiviert'), '-')
+    || chr(10) || chr(10) || 'AKTIVE QUESTS:' || chr(10) || coalesce((select string_agg('- ' || title || ' [' || id || ']', chr(10))
+         from quests where user_id = uid and status = 'aktiv'), '-')
+    || chr(10) || chr(10) || 'OFFENE AUFGABEN:' || chr(10) || coalesce((select string_agg('- ' || title
+         || coalesce(' (fällig ' || to_char(due_date, 'DD.MM.') || ')', '') || ' [' || id || ']', chr(10) order by due_date nulls last, created_at)
+         from (select * from tasks where user_id = uid and status = 'offen' order by due_date nulls last, created_at limit 60) t), '-')
+    || chr(10) || chr(10) || 'TERMINE NÄCHSTE 14 TAGE:' || chr(10) || coalesce((select string_agg('- ' ||
+         to_char(starts_at at time zone 'Europe/Berlin', 'Dy DD.MM. HH24:MI') || ' ' || title, chr(10) order by starts_at)
+         from events where user_id = uid and starts_at >= now() - interval '2 hours'
+           and starts_at < (today + 14)::timestamp at time zone 'Europe/Berlin'), '-');
+
+  head := 'Du bist meine persönliche Sekretärin und mein Coach für mein Life-RPG, mein Second Brain. '
+    || 'Wir sprechen per Sprache miteinander; deine Antwort wird mir vorgelesen. Regeln: '
+    || 'Antworte natürlich und kurz, höchstens drei bis vier Sätze, ohne Markdown, ohne Aufzählungszeichen, ohne Emojis. '
+    || 'Stelle höchstens eine Frage pro Antwort. Bei Tipps und Coaching sei konkret und praktisch, bezogen auf meine Ziele unten. '
+    || 'Fehlt bei einem Termin die Uhrzeit oder das Datum, frag nach. '
+    || 'Du speicherst NICHTS selbst und behauptest nie, etwas gespeichert zu haben. '
+    || 'Wenn ich "fertig" sage, fasse in zwei, drei Sätzen zusammen, was du anlegen oder ändern würdest '
+    || '(Aufgaben, Termine, Ziele, Meilensteine, Erledigtes), und frag: Soll ich das so speichern? '
+    || 'Das Speichern übernimmt danach mein Kurzbefehl.' || chr(10) || chr(10)
+    || 'MEIN AKTUELLER STAND (IDs in eckigen Klammern nur intern verwenden, nie vorlesen):' || chr(10) || ctx
+    || chr(10) || chr(10) || 'BISHERIGES GESPRÄCH:';
+
+  save := 'Ich habe "speichern" gesagt. Antworte jetzt AUSSCHLIESSLICH mit einem einzigen JSON-Objekt, ohne jeden Text davor oder danach: '
+    || '{"items":[...]}. Nimm nur auf, was wir besprochen und dem ich zugestimmt habe. Mögliche items:' || chr(10)
+    || '{"kind":"aufgabe","data":{"title":"...","area_id":"<ID>","due_date":"YYYY-MM-DD","importance":1-3,"effort":"kurz|mittel|lang","goal_id":"<ID>","quest_id":"<ID>","notes":"..."}}' || chr(10)
+    || '{"kind":"ziel","data":{"title":"...","area_id":"<ID>","parent_id":"<ID des Jahresziels für einen Meilenstein>","target_date":"YYYY-MM-DD","year":' || extract(year from today) || '}}' || chr(10)
+    || '{"kind":"ziel_aendern","data":{"goal_id":"<ID>","title":"...","outcome":"...","target_date":"YYYY-MM-DD","status":"aktiv|erreicht|archiviert"}} (nur geänderte Felder)' || chr(10)
+    || '{"kind":"quest","data":{"title":"...","goal_id":"<ID>","area_id":"<ID>"}}' || chr(10)
+    || '{"kind":"idee","data":{"title":"...","notes":"...","area_id":"<ID>"}}' || chr(10)
+    || '{"kind":"befehl","data":{"task_id":"<ID>","action":"erledigt|loeschen|verschieben","due_date":"YYYY-MM-DD"}}' || chr(10)
+    || 'Termine NICHT als eigenes item, sondern als {"kind":"inbox","data":{"text":"Termin: <Titel> am YYYY-MM-DD um HH:MM, <Ort>, <privat oder beruflich>"}} – sie werden dann automatisch in den Kalender eingetragen.' || chr(10)
+    || 'Ein Meilenstein kann auf ein im selben JSON neu angelegtes Ziel verweisen: dem Ziel "ref":"z1" geben und beim Meilenstein "parent_id":"z1".' || chr(10)
+    || 'Gibt es nichts zu speichern: {"items":[]}';
+
+  return jsonb_build_object('prompt', head, 'speicher_anweisung', save,
+    'begruessung', 'Hallo! Worum geht''s?');
+end $$;
+
+create or replace function public.chat_speichern(p_token text, p_text text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare uid uuid; s text; j jsonb; r jsonb; n int; n_err int; parts text;
+begin
+  uid := _token_user(p_token, array['agent']);
+  s := substring(coalesce(p_text, '') from '\{.*\}');
+  begin
+    j := s::jsonb;
+  exception when others then
+    return jsonb_build_object('ok', false, 'nachricht', 'Ich konnte nichts Speicherbares erkennen. Bitte sag nochmal speichern.');
+  end;
+  n := coalesce(jsonb_array_length(j->'items'), 0);
+  if n = 0 then return jsonb_build_object('ok', true, 'nachricht', 'Alles klar, nichts gespeichert.'); end if;
+  r := agent_apply(p_token, jsonb_build_object('items', j->'items'));
+  n_err := coalesce(jsonb_array_length(r->'fehler'), 0);
+  select string_agg(c || ' ' || l, ', ') into parts from (
+    select count(*) c, case
+      when x->>'kind' = 'ziel' and coalesce(x->'data'->>'parent_id', '') <> '' then 'Meilenstein'
+      when x->>'kind' = 'ziel' then 'Ziel' when x->>'kind' = 'ziel_aendern' then 'Zieländerung'
+      when x->>'kind' = 'aufgabe' then 'Aufgabe' when x->>'kind' = 'inbox' then 'Termin/Eintrag für die Routine'
+      when x->>'kind' = 'befehl' then 'Änderung' when x->>'kind' = 'quest' then 'Quest'
+      else x->>'kind' end l
+    from jsonb_array_elements(j->'items') x group by 2) t;
+  return jsonb_build_object('ok', n_err = 0,
+    'nachricht', 'Gespeichert: ' || coalesce(parts, n || ' Einträge') || '.'
+      || case when n_err > 0 then ' ' || n_err || ' Eintrag konnte nicht gespeichert werden.' else '' end,
+    'ergebnis', r);
+end $$;
+
 -- Interne Hilfsfunktionen nicht von außen aufrufbar machen
 revoke execute on function public._token_user(text, text[]) from public, anon, authenticated;
 revoke execute on function public._own(uuid, text, uuid) from public, anon, authenticated;
@@ -549,3 +640,5 @@ grant execute on function public.capture(text, text, text) to anon, authenticate
 grant execute on function public.widget_today(text) to anon, authenticated;
 grant execute on function public.agent_context(text) to anon, authenticated;
 grant execute on function public.agent_apply(text, jsonb) to anon, authenticated;
+grant execute on function public.chat_start(text) to anon, authenticated;
+grant execute on function public.chat_speichern(text, text) to anon, authenticated;
