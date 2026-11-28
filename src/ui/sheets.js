@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'preact/hooks';
 import { html } from './common.js';
 import { state, closeSheet, capture, saveTask, letGo, confirmParsed, saveGoal, saveQuest, createToken, toast } from '../store.js';
 import { SUPABASE_URL } from '../config.js';
+import { useSpeech, speechSupported, startListening, stopListening, resetSpeech, speechErrorText } from '../speech.js';
 
 function Field({ label, children }) {
   return html`<label class="field"><span>${label}</span>${children}</label>`;
@@ -19,19 +20,34 @@ function Choice({ value, options, onChange }) {
 }
 
 // ---------- Reinlabern ----------
-function CaptureSheet() {
+function CaptureSheet({ voice }) {
+  const sp = useSpeech();
   const [text, setText] = useState('');
   const ref = useRef();
-  useEffect(() => { setTimeout(() => ref.current?.focus(), 60); }, []);
-  const send = async () => { if (await capture(text)) closeSheet(); };
+  // Während der Aufnahme kommt der Text aus der Spracherkennung
+  useEffect(() => { if (sp.listening || sp.text) setText(sp.text); }, [sp.text, sp.listening]);
+  useEffect(() => {
+    if (!voice || !speechSupported) setTimeout(() => ref.current?.focus(), 60);
+    return () => resetSpeech();
+  }, []);
+  const send = async () => { stopListening(); if (await capture(text)) { resetSpeech(); closeSheet(); } };
+  const cancel = () => { resetSpeech(); closeSheet(); };
   return html`<div>
     <h2>🎙️ Reinlabern</h2>
-    <p class="muted small">Tipp auf das Mikrofon der Tastatur und sprich einfach los. Mehrere Dinge in einem Satz sind okay – Claude sortiert.</p>
+    ${sp.listening
+      ? html`<div class="listening"><span class="pulse"></span> Ich höre zu … sprich einfach los.</div>`
+      : html`<p class="muted small">${speechSupported
+          ? 'Mehrere Dinge in einem Satz sind okay – Claude sortiert. Du kannst den Text vor dem Senden noch ändern.'
+          : 'Tipp auf das Mikrofon der Tastatur und sprich los. Mehrere Dinge in einem Satz sind okay – Claude sortiert.'}</p>`}
+    ${sp.error && html`<p class="warn small">${speechErrorText(sp.error)}</p>`}
     <textarea ref=${ref} rows="5" placeholder="z. B. Nächste Woche Mittwoch Friseur um vier, und bis Freitag die Steuer …"
-      value=${text} onInput=${e => setText(e.target.value)}
+      value=${text} onInput=${e => { stopListening(); setText(e.target.value); }}
       onKeyDown=${e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(); }}></textarea>
     <div class="sheet-actions">
-      <button class="btn ghost" onClick=${closeSheet}>Abbrechen</button>
+      <button class="btn ghost" onClick=${cancel}>Abbrechen</button>
+      ${speechSupported && (sp.listening
+        ? html`<button class="btn ghost" onClick=${stopListening}>■ Stopp</button>`
+        : html`<button class="btn ghost" onClick=${() => startListening(text)}>🎙️ ${text.trim() ? 'Weiter sprechen' : 'Sprechen'}</button>`)}
       <button class="btn" disabled=${!text.trim()} onClick=${send}>In die Inbox</button>
     </div>
   </div>`;

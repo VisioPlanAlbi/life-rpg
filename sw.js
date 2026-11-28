@@ -1,10 +1,10 @@
 // Service Worker: App offline startbar machen. Daten (Supabase) werden nie zwischengespeichert.
 // Bei jeder Änderung an der App VERSION erhöhen, damit Geräte die neue Version laden.
-const VERSION = 'lrpg-2';
+const VERSION = 'lrpg-3';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'src/styles.css', 'src/main.js', 'src/store.js', 'src/db.js',
   'src/logic.js', 'src/config.js', 'src/ui/common.js', 'src/ui/today.js', 'src/ui/inbox.js', 'src/ui/tasks.js',
-  'src/ui/goals.js', 'src/ui/me.js', 'src/ui/sheets.js', 'icons/icon-192.png', 'icons/apple-touch-icon.png',
+  'src/ui/goals.js', 'src/ui/me.js', 'src/ui/sheets.js', 'src/speech.js', 'icons/icon-192.png', 'icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', e => {

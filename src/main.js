@@ -8,6 +8,7 @@ import { Tasks } from './ui/tasks.js';
 import { Goals } from './ui/goals.js';
 import { Me } from './ui/me.js';
 import { Sheet } from './ui/sheets.js';
+import { startListening } from './speech.js';
 
 const TABS = [
   ['heute', 'Heute', 'M12 3v2m0 14v2M5 12H3m18 0h-2M6.3 6.3 4.9 4.9m14.2 14.2-1.4-1.4M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z'],
@@ -67,7 +68,7 @@ function App() {
   return html`<div class="shell">
     ${s.backend?.kind === 'demo' && html`<div class="demo-banner">Demo-Modus · Daten nur in diesem Browser</div>`}
     <main><${Page} /></main>
-    <button class="fab" aria-label="Reinlabern" onClick=${() => openSheet('capture')}>
+    <button class="fab" aria-label="Reinlabern" onClick=${() => { startListening(''); openSheet('capture', { voice: true }); }}>
       <svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm6-3a6 6 0 0 1-12 0m6 6v3" /></svg>
     </button>
     <${TabBar} tab=${s.tab} />
