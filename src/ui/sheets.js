@@ -1,0 +1,174 @@
+import { useState, useEffect, useRef } from 'preact/hooks';
+import { html } from './common.js';
+import { state, closeSheet, capture, saveTask, letGo, confirmParsed, saveGoal, saveQuest, createToken, toast } from '../store.js';
+import { SUPABASE_URL } from '../config.js';
+
+function Field({ label, children }) {
+  return html`<label class="field"><span>${label}</span>${children}</label>`;
+}
+
+function AreaSelect({ value, onChange }) {
+  return html`<select value=${value || ''} onChange=${e => onChange(e.target.value || null)}>
+    <option value="">– kein Bereich –</option>
+    ${state.data.areas.map(a => html`<option value=${a.id}>${a.icon} ${a.name}</option>`)}
+  </select>`;
+}
+
+function Choice({ value, options, onChange }) {
+  return html`<div class="choice">${options.map(([v, l]) => html`<button type="button" class=${`chip ${value === v ? 'on' : ''}`} onClick=${() => onChange(v)}>${l}</button>`)}</div>`;
+}
+
+// ---------- Reinlabern ----------
+function CaptureSheet() {
+  const [text, setText] = useState('');
+  const ref = useRef();
+  useEffect(() => { setTimeout(() => ref.current?.focus(), 60); }, []);
+  const send = async () => { if (await capture(text)) closeSheet(); };
+  return html`<div>
+    <h2>🎙️ Reinlabern</h2>
+    <p class="muted small">Tipp auf das Mikrofon der Tastatur und sprich einfach los. Mehrere Dinge in einem Satz sind okay – Claude sortiert.</p>
+    <textarea ref=${ref} rows="5" placeholder="z. B. Nächste Woche Mittwoch Friseur um vier, und bis Freitag die Steuer …"
+      value=${text} onInput=${e => setText(e.target.value)}
+      onKeyDown=${e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(); }}></textarea>
+    <div class="sheet-actions">
+      <button class="btn ghost" onClick=${closeSheet}>Abbrechen</button>
+      <button class="btn" disabled=${!text.trim()} onClick=${send}>In die Inbox</button>
+    </div>
+  </div>`;
+}
+
+// ---------- Aufgabe ----------
+function TaskSheet({ id, preset, parsed }) {
+  const t = id ? state.data.tasks.find(x => x.id === id) : null;
+  const [f, setF] = useState(() => ({ title: '', notes: '', area_id: null, due_date: '', importance: 2, effort: 'mittel', energy: 'fokus',
+    quest_id: null, goal_id: null, kind: 'aufgabe', status: 'offen', ...preset, ...(t || {}) }));
+  const up = (k, v) => setF(x => ({ ...x, [k]: v }));
+  const quests = state.data.quests.filter(q => q.status === 'aktiv');
+  if (id && !t) return html`<p>Aufgabe nicht gefunden.</p>`;
+  const save = async () => {
+    if (!f.title.trim()) return toast('Titel fehlt.');
+    const patch = { title: f.title.trim(), notes: f.notes || null, area_id: f.area_id || null, due_date: f.due_date || null,
+      importance: f.importance, effort: f.effort, energy: f.energy, quest_id: f.quest_id || null, kind: f.kind, status: f.status };
+    const quest = quests.find(q => q.id === patch.quest_id);
+    patch.goal_id = quest?.goal_id || f.goal_id || null;
+    await saveTask(id, patch);
+    if (parsed) {
+      const changed = Object.fromEntries(Object.entries(patch).filter(([k, v]) => t && t[k] !== v));
+      await confirmParsed(parsed, Object.keys(changed).length ? changed : null);
+    }
+    closeSheet();
+  };
+  return html`<div>
+    <h2>${id ? 'Aufgabe' : 'Neue Aufgabe'}</h2>
+    ${parsed && html`<p class="said">„${state.data.inbox.find(i => i.id === parsed.inbox_id)?.text || ''}“</p>`}
+    <${Field} label="Titel"><input value=${f.title} onInput=${e => up('title', e.target.value)} placeholder="Was ist der nächste Schritt?" /><//>
+    <${Field} label="Bereich"><${AreaSelect} value=${f.area_id} onChange=${v => up('area_id', v)} /><//>
+    <div class="field-row">
+      <${Field} label="Fällig"><input type="date" value=${f.due_date || ''} onInput=${e => up('due_date', e.target.value)} /><//>
+      <${Field} label="Art"><select value=${f.kind} onChange=${e => up('kind', e.target.value)}>
+        <option value="aufgabe">Aufgabe</option><option value="idee">Idee</option><option value="notiz">Notiz</option></select><//>
+    </div>
+    <${Field} label="Wichtigkeit"><${Choice} value=${f.importance} onChange=${v => up('importance', v)} options=${[[1, 'Nice to have'], [2, 'Wichtig'], [3, 'Sehr wichtig']]} /><//>
+    <${Field} label="Aufwand"><${Choice} value=${f.effort} onChange=${v => up('effort', v)} options=${[['kurz', '< 30 Min.'], ['mittel', '30–90 Min.'], ['lang', '> 90 Min.']]} /><//>
+    <${Field} label="Energie"><${Choice} value=${f.energy} onChange=${v => up('energy', v)} options=${[['leicht', 'Leicht'], ['fokus', 'Fokus']]} /><//>
+    <${Field} label="Quest"><select value=${f.quest_id || ''} onChange=${e => up('quest_id', e.target.value || null)}>
+      <option value="">– keine –</option>${quests.map(q => html`<option value=${q.id}>${q.title}</option>`)}</select><//>
+    <${Field} label="Notiz"><textarea rows="3" value=${f.notes || ''} onInput=${e => up('notes', e.target.value)}></textarea><//>
+    ${t?.link && html`<p><a href=${t.link} target="_blank" rel="noopener">↗ In ${t.source} öffnen</a></p>`}
+    <div class="sheet-actions">
+      ${t && f.status !== 'irgendwann' && html`<button class="btn ghost" onClick=${async () => { await saveTask(id, { status: 'irgendwann' }); closeSheet(); }}>💤 Irgendwann</button>`}
+      ${t && f.status === 'irgendwann' && html`<button class="btn ghost" onClick=${async () => { await saveTask(id, { status: 'offen', kind: 'aufgabe' }); closeSheet(); }}>Aktivieren</button>`}
+      ${t && html`<button class="btn ghost danger" onClick=${async () => { await letGo(t); closeSheet(); }}>Loslassen</button>`}
+      <button class="btn" onClick=${save}>Speichern</button>
+    </div>
+  </div>`;
+}
+
+// ---------- Ziel / Meilenstein ----------
+function GoalSheet({ id, preset, parsed }) {
+  const g = id ? state.data.goals.find(x => x.id === id) : null;
+  const [f, setF] = useState(() => ({ title: '', outcome: '', area_id: null, target_date: '', year: new Date().getFullYear(), parent_id: null, ...preset, ...(g || {}) }));
+  const up = (k, v) => setF(x => ({ ...x, [k]: v }));
+  const isMs = !!f.parent_id;
+  const save = async () => {
+    if (!f.title.trim()) return toast('Titel fehlt.');
+    await saveGoal(id, { title: f.title.trim(), outcome: f.outcome || null, area_id: f.area_id || null, target_date: f.target_date || null,
+      year: Number(f.year), parent_id: f.parent_id || null });
+    if (parsed) await confirmParsed(parsed);
+    closeSheet();
+  };
+  return html`<div>
+    <h2>${isMs ? 'Meilenstein' : 'Jahresziel'}</h2>
+    <${Field} label="Titel"><input value=${f.title} onInput=${e => up('title', e.target.value)} placeholder=${isMs ? 'z. B. 10 km am Stück' : 'z. B. Halbmarathon unter 2 Stunden'} /><//>
+    ${!isMs && html`<${Field} label="Woran merke ich, dass ich es geschafft habe?"><input value=${f.outcome || ''} onInput=${e => up('outcome', e.target.value)} /><//>`}
+    <${Field} label="Bereich"><${AreaSelect} value=${f.area_id} onChange=${v => up('area_id', v)} /><//>
+    <div class="field-row">
+      <${Field} label="Zieldatum"><input type="date" value=${f.target_date || ''} onInput=${e => up('target_date', e.target.value)} /><//>
+      ${!isMs && html`<${Field} label="Jahr"><input type="number" value=${f.year} onInput=${e => up('year', e.target.value)} /><//>`}
+    </div>
+    <div class="sheet-actions">
+      ${g && html`<button class="btn ghost danger" onClick=${async () => { if (confirm('Ziel archivieren?')) { await saveGoal(id, { status: 'archiviert' }); closeSheet(); } }}>Archivieren</button>`}
+      <button class="btn" onClick=${save}>Speichern</button>
+    </div>
+  </div>`;
+}
+
+// ---------- Quest ----------
+function QuestSheet({ id, preset }) {
+  const q = id ? state.data.quests.find(x => x.id === id) : null;
+  const [f, setF] = useState(() => ({ title: '', notes: '', area_id: null, goal_id: null, status: 'aktiv', ...preset, ...(q || {}) }));
+  const up = (k, v) => setF(x => ({ ...x, [k]: v }));
+  const goals = state.data.goals.filter(g => g.status === 'aktiv');
+  const save = async () => {
+    if (!f.title.trim()) return toast('Titel fehlt.');
+    await saveQuest(id, { title: f.title.trim(), notes: f.notes || null, area_id: f.area_id || null, goal_id: f.goal_id || null, status: f.status });
+    closeSheet();
+  };
+  return html`<div>
+    <h2>Quest</h2>
+    <${Field} label="Titel"><input value=${f.title} onInput=${e => up('title', e.target.value)} placeholder="z. B. Laufplan 8 Wochen" /><//>
+    <${Field} label="Bereich"><${AreaSelect} value=${f.area_id} onChange=${v => up('area_id', v)} /><//>
+    <${Field} label="Gehört zu Ziel / Meilenstein"><select value=${f.goal_id || ''} onChange=${e => up('goal_id', e.target.value || null)}>
+      <option value="">– keinem –</option>${goals.map(g => html`<option value=${g.id}>${g.parent_id ? '  ↳ ' : ''}${g.title}</option>`)}</select><//>
+    <${Field} label="Status"><${Choice} value=${f.status} onChange=${v => up('status', v)} options=${[['aktiv', 'Aktiv'], ['geparkt', 'Geparkt'], ['erledigt', 'Erledigt']]} /><//>
+    <${Field} label="Notiz"><textarea rows="3" value=${f.notes || ''} onInput=${e => up('notes', e.target.value)}></textarea><//>
+    <div class="sheet-actions"><button class="btn" onClick=${save}>Speichern</button></div>
+  </div>`;
+}
+
+// ---------- Neuer Schlüssel ----------
+function NewTokenSheet({ kind }) {
+  const [name, setName] = useState(kind === 'agent' ? 'Claude-Routine' : 'iPhone');
+  const [token, setToken] = useState(null);
+  const copy = async (s) => { try { await navigator.clipboard.writeText(s); toast('Kopiert.'); } catch { toast('Bitte manuell kopieren.'); } };
+  if (token) return html`<div>
+    <h2>Dein Schlüssel</h2>
+    <p class="warn">Er wird nur dieses eine Mal angezeigt. Jetzt kopieren und sicher ablegen.</p>
+    <div class="token-box" onClick=${() => copy(token)}>${token}</div>
+    <button class="btn" onClick=${() => copy(token)}>Kopieren</button>
+    ${kind === 'geraet'
+      ? html`<p class="muted small">Im Kurzbefehl „Reinlabern“ einsetzen. Die Supabase-Adresse dazu: <b>${SUPABASE_URL || JSON.parse(localStorage.getItem('lrpg-config') || '{}').url}</b></p>`
+      : html`<p class="muted small">Gib ihn der Claude-Routine (siehe Anleitung SETUP.md, Schritt „Claude-Routine“).</p>`}
+    <div class="sheet-actions"><button class="btn ghost" onClick=${closeSheet}>Fertig</button></div>
+  </div>`;
+  return html`<div>
+    <h2>${kind === 'agent' ? '🤖 Claude-Schlüssel' : '📱 Geräte-Schlüssel'}</h2>
+    <p class="muted small">${kind === 'agent' ? 'Erlaubt der Claude-Routine, die Inbox zu lesen, einzusortieren und die Tageskarte zu schreiben.' : 'Erlaubt nur zwei Dinge: Text in die Inbox schreiben und die Tageskarte lesen.'}</p>
+    <${Field} label="Name"><input value=${name} onInput=${e => setName(e.target.value)} /><//>
+    <div class="sheet-actions"><button class="btn" onClick=${async () => setToken(await createToken(kind, name || kind))}>Erzeugen</button></div>
+  </div>`;
+}
+
+const SHEETS = { capture: CaptureSheet, task: TaskSheet, goal: GoalSheet, quest: QuestSheet, newToken: NewTokenSheet };
+
+export function Sheet() {
+  const s = state.sheet;
+  if (!s) return null;
+  const C = SHEETS[s.type];
+  return html`<div class="sheet-backdrop" onClick=${closeSheet}>
+    <div class="sheet" onClick=${e => e.stopPropagation()}>
+      <div class="sheet-grip"></div>
+      <${C} ...${s} key=${s.type + (s.id || '')} />
+    </div>
+  </div>`;
+}
