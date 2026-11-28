@@ -1,14 +1,17 @@
 // Service Worker: App offline startbar machen. Daten (Supabase) werden nie zwischengespeichert.
-// Bei jeder Änderung an der App VERSION erhöhen, damit Geräte die neue Version laden.
-const VERSION = 'lrpg-3';
+// Bei jeder Änderung an der App VERSION erhöhen (und APP_VERSION in src/version.js), damit Geräte neu laden.
+const VERSION = 'lrpg-4';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'src/styles.css', 'src/main.js', 'src/store.js', 'src/db.js',
-  'src/logic.js', 'src/config.js', 'src/ui/common.js', 'src/ui/today.js', 'src/ui/inbox.js', 'src/ui/tasks.js',
+  'src/logic.js', 'src/config.js', 'src/version.js', 'src/ui/common.js', 'src/ui/today.js', 'src/ui/inbox.js', 'src/ui/tasks.js',
   'src/ui/goals.js', 'src/ui/me.js', 'src/ui/sheets.js', 'src/speech.js', 'icons/icon-192.png', 'icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' = am Browser-Zwischenspeicher vorbei direkt vom Server holen
+  e.waitUntil(caches.open(VERSION)
+    .then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -19,12 +22,14 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.hostname.endsWith('supabase.co') || url.hostname.endsWith('supabase.in')) return;
-  if (url.origin !== location.origin && url.hostname !== 'esm.sh') return;
-  // Netz zuerst (immer aktuell), bei Funkloch aus dem Speicher
+  const own = url.origin === location.origin;
+  if (!own && url.hostname !== 'esm.sh') return;
+  // Eigene Dateien: immer beim Server nachfragen (no-cache), bei Funkloch aus dem Speicher
+  const req = own ? fetch(url.href, { cache: 'no-cache', credentials: 'same-origin' }) : fetch(e.request);
   e.respondWith(
-    fetch(e.request).then(res => {
+    req.then(res => {
       if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(e.request, copy)); }
       return res;
-    }).catch(() => caches.match(e.request, { ignoreSearch: url.origin === location.origin }))
+    }).catch(() => caches.match(e.request, { ignoreSearch: own }))
   );
 });

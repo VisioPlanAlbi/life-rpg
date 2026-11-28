@@ -1,6 +1,7 @@
 import { html, Section, Bar } from './common.js';
 import { state, totalXp, xpByArea, openSheet, revokeToken, exportAll, signOut, leaveDemo, saveArea } from '../store.js';
 import { levelInfo } from '../logic.js';
+import { APP_VERSION } from '../version.js';
 
 export function Me() {
   const { data, backend, user } = state;
@@ -60,6 +61,6 @@ export function Me() {
           : html`<button class="btn small ghost" onClick=${signOut}>Abmelden</button>`}
       </div>
     <//>
-    <p class="footnote">Life-RPG · Phase 1</p>
+    <p class="footnote">Life-RPG · Version ${APP_VERSION}</p>
   </div>`;
 }
