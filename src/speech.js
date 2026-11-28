@@ -5,7 +5,9 @@ import { useEffect, useState } from 'preact/hooks';
 const SR = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
 export const speechSupported = !!SR;
 
-const s = { text: '', listening: false, error: null };
+const s = { text: '', listening: false, started: false, error: null };
+export const isIOS = typeof navigator !== 'undefined' &&
+  (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 const subs = new Set();
 const emit = () => subs.forEach(f => f());
 let rec = null;
@@ -23,11 +25,13 @@ export function startListening(base = '') {
     s.text = [prefix, spoken].filter(Boolean).join(' ');
     emit();
   };
-  rec.onerror = e => { if (e.error !== 'aborted' && e.error !== 'no-speech') s.error = e.error; emit(); };
+  rec.onstart = () => { s.started = true; emit(); };
+  rec.onaudiostart = () => { s.started = true; emit(); };
+  rec.onerror = e => { if (e.error !== 'aborted') s.error = e.error; emit(); };
   rec.onend = () => { s.listening = false; emit(); };
   try {
+    Object.assign(s, { text: prefix, listening: true, started: false, error: null });
     rec.start();
-    Object.assign(s, { text: prefix, listening: true, error: null });
   } catch (err) {
     Object.assign(s, { listening: false, error: String(err.message || err) });
   }
@@ -36,7 +40,7 @@ export function startListening(base = '') {
 }
 
 export function stopListening() { try { rec?.stop(); } catch {} }
-export function resetSpeech() { try { rec?.abort(); } catch {} Object.assign(s, { text: '', listening: false, error: null }); emit(); }
+export function resetSpeech() { try { rec?.abort(); } catch {} Object.assign(s, { text: '', listening: false, started: false, error: null }); emit(); }
 
 export function useSpeech() {
   const [, force] = useState(0);
@@ -48,6 +52,7 @@ export function speechErrorText(code) {
   if (code === 'not-allowed' || code === 'service-not-allowed')
     return 'Mikrofon nicht erlaubt. iPhone/iPad: Einstellungen → Allgemein → Tastatur → „Diktierfunktion“ an, und beim Nachfragen „Erlauben“ tippen.';
   if (code === 'network') return 'Spracherkennung braucht gerade Internet.';
+  if (code === 'no-speech') return 'Ich habe nichts gehört. Nochmal auf „Sprechen“ tippen – oder das Mikrofon der Tastatur nutzen.';
   if (code === 'audio-capture') return 'Kein Mikrofon gefunden.';
   return `Spracherkennung fehlgeschlagen (${code}). Du kannst stattdessen das Mikrofon der Tastatur nutzen.`;
 }

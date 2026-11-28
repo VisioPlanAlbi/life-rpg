@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { html } from './common.js';
 import { state, closeSheet, capture, saveTask, letGo, confirmParsed, saveGoal, saveQuest, createToken, toast } from '../store.js';
-import { SUPABASE_URL } from '../config.js';
-import { useSpeech, speechSupported, startListening, stopListening, resetSpeech, speechErrorText } from '../speech.js';
+import { SUPABASE_URL, SHORTCUT_NAME } from '../config.js';
+import { useSpeech, speechSupported, startListening, stopListening, resetSpeech, speechErrorText, isIOS } from '../speech.js';
+import { APP_VERSION } from '../version.js';
 
 function Field({ label, children }) {
   return html`<label class="field"><span>${label}</span>${children}</label>`;
@@ -26,20 +27,31 @@ function CaptureSheet({ voice }) {
   const ref = useRef();
   // Während der Aufnahme kommt der Text aus der Spracherkennung
   useEffect(() => { if (sp.listening || sp.text) setText(sp.text); }, [sp.text, sp.listening]);
+  const [stuck, setStuck] = useState(false);
   useEffect(() => {
     if (!voice || !speechSupported) setTimeout(() => ref.current?.focus(), 60);
-    return () => resetSpeech();
+    // Startet die Spracherkennung nicht binnen 3 Sekunden: Ausweichweg anbieten
+    const t = setTimeout(() => setStuck(true), 3000);
+    return () => { clearTimeout(t); resetSpeech(); };
   }, []);
+  const fallback = !speechSupported || !!sp.error || (stuck && !sp.started && !sp.text);
   const send = async () => { stopListening(); if (await capture(text)) { resetSpeech(); closeSheet(); } };
   const cancel = () => { resetSpeech(); closeSheet(); };
+  const useKeyboard = () => { stopListening(); ref.current?.focus(); };
   return html`<div>
     <h2>🎙️ Reinlabern</h2>
-    ${sp.listening
-      ? html`<div class="listening"><span class="pulse"></span> Ich höre zu … sprich einfach los.</div>`
-      : html`<p class="muted small">${speechSupported
-          ? 'Mehrere Dinge in einem Satz sind okay – Claude sortiert. Du kannst den Text vor dem Senden noch ändern.'
-          : 'Tipp auf das Mikrofon der Tastatur und sprich los. Mehrere Dinge in einem Satz sind okay – Claude sortiert.'}</p>`}
+    ${sp.listening && !fallback
+      ? html`<div class="listening"><span class="pulse"></span> ${sp.started ? 'Ich höre zu … sprich einfach los.' : 'Mikrofon startet …'}</div>`
+      : html`<p class="muted small">Mehrere Dinge in einem Satz sind okay – Claude sortiert. Du kannst den Text vor dem Senden noch ändern.</p>`}
     ${sp.error && html`<p class="warn small">${speechErrorText(sp.error)}</p>`}
+    ${fallback && html`<div class="fallback">
+      <div class="small">Die Spracherkennung startet hier nicht. Zwei Alternativen:</div>
+      <div class="btn-row">
+        <button class="btn small ghost" onClick=${useKeyboard}>⌨️ Tastatur-Mikrofon</button>
+        ${isIOS && html`<a class="btn small ghost" href=${`shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT_NAME)}`}
+          onClick=${() => { resetSpeech(); closeSheet(); }}>⚡ Kurzbefehl „${SHORTCUT_NAME}“</a>`}
+      </div>
+    </div>`}
     <textarea ref=${ref} rows="5" placeholder="z. B. Nächste Woche Mittwoch Friseur um vier, und bis Freitag die Steuer …"
       value=${text} onInput=${e => { stopListening(); setText(e.target.value); }}
       onKeyDown=${e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(); }}></textarea>
@@ -50,6 +62,7 @@ function CaptureSheet({ voice }) {
         : html`<button class="btn ghost" onClick=${() => startListening(text)}>🎙️ ${text.trim() ? 'Weiter sprechen' : 'Sprechen'}</button>`)}
       <button class="btn" disabled=${!text.trim()} onClick=${send}>In die Inbox</button>
     </div>
+    <div class="diag">v${APP_VERSION} · Sprache: ${speechSupported ? 'verfügbar' : 'nicht verfügbar'} · gestartet: ${sp.started ? 'ja' : 'nein'}${sp.error ? ` · Fehler: ${sp.error}` : ''}</div>
   </div>`;
 }
 

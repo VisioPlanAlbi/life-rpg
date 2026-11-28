@@ -243,3 +243,6 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
   box-shadow: 0 8px 30px rgba(0,0,0,.35); max-width: calc(100% - 32px); animation: up .2s; }
 .toast.xp { color: var(--gold); font-weight: 700; }
 .toast.error { color: var(--bad); }
+.fallback { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
+a.btn { text-decoration: none; }
+.diag { font-size: 11px; color: var(--muted); opacity: .7; text-align: center; }

@@ -6,3 +6,6 @@ export const SUPABASE_KEY = 'sb_publishable_GPXPbKvdEoTf-kw-1eEU3g_yr_aBEOv';
 
 // Wann die Claude-Routine läuft (nur zur Anzeige in der App).
 export const ROUTINE_TIMES = ['06:30', '12:30', '18:30'];
+
+// Name deines Kurzbefehls zum Diktieren (Ausweichweg im Reinlabern-Fenster auf iPhone/iPad).
+export const SHORTCUT_NAME = 'Second Brain';
