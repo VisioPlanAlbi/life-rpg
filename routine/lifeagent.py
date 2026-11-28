@@ -44,6 +44,7 @@ def main():
     if len(sys.argv) < 2 or sys.argv[1] not in ('context', 'apply'):
         sys.exit(__doc__)
     sys.stdout.reconfigure(encoding='utf-8')
+    sys.stdin.reconfigure(encoding='utf-8')
     if sys.argv[1] == 'context':
         print(json.dumps(rpc('agent_context', {}), ensure_ascii=False, indent=1))
     else:

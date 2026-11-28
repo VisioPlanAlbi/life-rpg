@@ -5,4 +5,4 @@ export const SUPABASE_URL = 'https://uwtvfytijxqwxexktclb.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_GPXPbKvdEoTf-kw-1eEU3g_yr_aBEOv';
 
 // Wann die Claude-Routine läuft (nur zur Anzeige in der App).
-export const ROUTINE_TIMES = ['06:30', '12:00', '18:00'];
+export const ROUTINE_TIMES = ['06:30', '12:30', '18:30'];

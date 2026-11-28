@@ -1,6 +1,6 @@
 // Service Worker: App offline startbar machen. Daten (Supabase) werden nie zwischengespeichert.
 // Bei jeder Änderung an der App VERSION erhöhen, damit Geräte die neue Version laden.
-const VERSION = 'lrpg-1';
+const VERSION = 'lrpg-2';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'src/styles.css', 'src/main.js', 'src/store.js', 'src/db.js',
   'src/logic.js', 'src/config.js', 'src/ui/common.js', 'src/ui/today.js', 'src/ui/inbox.js', 'src/ui/tasks.js',

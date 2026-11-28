@@ -56,7 +56,7 @@ Test: Kurzbefehl starten, etwas sagen → Mitteilung „In der Inbox: …“ →
 
 In der App: **Ich → 🤖 Claude-Schlüssel → Erzeugen**. Den Schlüssel nur an Claude geben – Claude legt ihn
 in `~/.life-rpg/agent.json` auf deinem PC ab (nicht im Repo) und richtet die geplanten Läufe um
-06:30, 12:00 und 18:00 Uhr ein. Die Anweisungen der Routine stehen in [`routine/ROUTINE.md`](routine/ROUTINE.md).
+06:30, 12:30 und 18:30 Uhr ein. Die Anweisungen der Routine stehen in [`routine/ROUTINE.md`](routine/ROUTINE.md).
 
 ## Updates
 
