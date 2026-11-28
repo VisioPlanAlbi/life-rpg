@@ -25,13 +25,15 @@ kind und data:
 - "ziel_aendern": goal_id + zu ändernde Felder (title, outcome, target_date, status aktiv|erreicht|archiviert, year, area_id)
 - "quest_aendern": quest_id + zu ändernde Felder (title, notes, status aktiv|geparkt|erledigt|archiviert, goal_id, area_id)
 - "befehl": task_id + action erledigt|loeschen|parken|aktivieren|verschieben|aktualisieren (+ due_date, title, notes, importance)
+- "routine": title, start_time ("HH:MM", leer = flexibel), duration_min, weekdays (ISO 1=Mo … 7=So), area_id
+- "routine_aendern": routine_id + zu ändernde Felder (title, start_time, duration_min, weekdays, active)
 Bereich: area_id aus dem Überblick, alternativ data.area mit dem Namen.
 Verbesserungswünsche für die App selbst: kind "idee", title beginnt mit "App: ", data.source "app-wunsch".`;
 
 const TOOLS = [
   {
     name: 'life_rpg_ueberblick',
-    description: 'Aktueller Stand im Life-RPG: heutiges Datum, Tageskarte, offene Aufgaben, Termine der nächsten 30 Tage, Ziele mit Meilensteinen, Quests, Lebensbereiche (mit IDs), offene Vorschläge und wartende Inbox-Einträge. Vor dem Speichern aufrufen, um IDs zu kennen.',
+    description: 'Aktueller Stand im Life-RPG: heutiges Datum und Uhrzeit, Tagesrahmen, Tageskarte, Tagesplan, Routinen, offene Aufgaben, Termine der nächsten 30 Tage, Ziele mit Meilensteinen, Quests, Lebensbereiche (mit IDs), offene Vorschläge und wartende Inbox-Einträge. Vor dem Speichern aufrufen, um IDs zu kennen.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
@@ -42,6 +44,10 @@ const TOOLS = [
       type: 'object',
       properties: {
         items: { type: 'array', description: 'Einträge, siehe Beschreibung', items: { type: 'object' } },
+        tagesplan: {
+          type: 'object',
+          description: 'Optional: Tagesplan speichern (ersetzt alle noch nicht abgehakten Blöcke des Tages): {"tag":"YYYY-MM-DD","bloecke":[{"start":"HH:MM","ende":"HH:MM","titel":"...","art":"routine|aufgabe|pause|fokus|sonstiges","task_id":"<id|ref>","routine_id":"<id>"}]}. Termine sind keine Blöcke.',
+        },
         tageskarte: {
           type: 'object',
           description: 'Optional: Tageskarte für heute setzen: {"main": task_id|ref, "side": [ids], "reasons": {id: "Satz"}, "summary": "Satz"}',
@@ -86,6 +92,8 @@ function summarize(ctx: any) {
     vorschlaege_offen: ctx.vorschlaege_offen,
     inbox_wartet: (ctx.inbox_neu || []).map((i: any) => i.text),
     irgendwann_anzahl: (ctx.irgendwann || []).length,
+    routinen: ctx.routinen || [],
+    tagesplan_heute: ctx.tagesplan_heute || [],
   };
 }
 
@@ -98,6 +106,7 @@ async function callTool(token: string, name: string, args: any) {
       ...it, data: { source: 'claude-chat', ...(it.data || {}) },
     }));
     const payload: any = { items };
+    if (args?.tagesplan) payload.tagesplan = { quelle: 'claude-chat', ...args.tagesplan };
     if (args?.tageskarte) {
       const ctx = await rpc('agent_context', { p_token: token });
       payload.daily_card = { day: ctx.heute, ...args.tageskarte };

@@ -1,12 +1,12 @@
 # Live-Chat mit Claude einrichten
 
-Damit sprichst du in der Claude-App mit deinem Second Brain: Claude fragt direkt nach,
-trägt Termine in den Kalender ein und legt Aufgaben, Ideen und Ziele an. Einmalig etwa 15 Minuten.
+Damit sprichst du im Sprachmodus der Claude-App mit deinem Second Brain – mit Claudes echter Stimme, ohne Siri.
+Claude fragt direkt nach, trägt Termine ein, legt Aufgaben, Ziele, Meilensteine und Routinen an und plant mit dir
+den Tag. Einmalig etwa 15 Minuten. Kostet nichts extra (läuft über dein Claude-Abo und Supabase gratis).
 
-## 1. Datenbank aktualisieren
+## 1. Datenbank
 
-[`supabase/schema.sql`](../supabase/schema.sql) erneut komplett im Supabase **SQL Editor** ausführen
-(„Run and enable RLS“). Deine Daten bleiben erhalten.
+Ist schon aktuell (zuletzt beim Tagesplan ausgeführt). Nur nach künftigen Updates erneut ausführen.
 
 ## 2. Anbindung in Supabase starten (Edge Function)
 
@@ -47,5 +47,13 @@ Danach erscheint „Life-RPG“ bei jedem Mitglied unter Connectors, verbunden w
 ## 6. Benutzen
 
 Claude-App auf iPad/iPhone → Projekt **Second Brain** → neuer Chat → **Sprachmodus** (Wellen-Symbol) → reden.
-Beispiele: „Am 10. Dezember Friseur.“ · „Was steht heute an?“ · „Das Urlaubsziel ist erreicht.“ ·
+Beispiele: „Lass uns meinen Tag planen.“ · „Am 10. Dezember Friseur.“ · „Was steht heute an?“ · „Das Urlaubsziel ist erreicht.“ ·
 „Zerleg mein Hund-Ziel in Meilensteine.“ · „Wunsch für die App: Ich will eine Wochenansicht.“
+
+## 7. Schnell starten
+
+- Kurzbefehl „Claude Sprachmodus“: in der Kurzbefehle-App nach **Claude** suchen. Gibt es eine Aktion zum Starten
+  des Sprachmodus oder eines neuen Chats, die nehmen; sonst **App öffnen → Claude**. Auf den Home-Bildschirm legen.
+- Noch weniger Tippen: den Text aus `PROJEKT-ANWEISUNGEN.md` (gekürzt) statt ins Projekt in
+  **Einstellungen → Profil → Persönliche Präferenzen** eintragen und den Life-RPG-Connector immer aktiv lassen.
+  Dann kennt jeder neue Chat dein Second Brain – auch ohne erst das Projekt zu öffnen.
