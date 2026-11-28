@@ -420,6 +420,40 @@ begin
         -- Termin wurde im Kalender gelöscht oder abgesagt
         delete from events where user_id = uid and source = coalesce(d->>'source', 'gcal') and external_id = d->>'external_id';
 
+      elsif k = 'ziel_aendern' then
+        -- Bestehendes Ziel oder Meilenstein ändern (z. B. per Sprache "Urlaubsziel ist erreicht")
+        update goals set
+          title = coalesce(nullif(d->>'title',''), title),
+          outcome = case when d ? 'outcome' then d->>'outcome' else outcome end,
+          target_date = case when d ? 'target_date' then nullif(d->>'target_date','')::date else target_date end,
+          status = coalesce(nullif(d->>'status',''), status),
+          year = coalesce((d->>'year')::int, year),
+          area_id = coalesce(aid, area_id)
+        where id = _own(uid, 'goals', _ref(refs, d->>'goal_id'))
+        returning id into new_id;
+        if new_id is not null and d->>'status' = 'erreicht' then
+          insert into xp_events (user_id, area_id, amount, reason)
+          select uid, area_id, case when parent_id is null then 1000 else 150 end, 'Ziel erreicht' from goals where id = new_id;
+        end if;
+        tgt := 'goals'; n_cmd := n_cmd + 1;
+
+      elsif k = 'quest_aendern' then
+        update quests set
+          title = coalesce(nullif(d->>'title',''), title),
+          notes = case when d ? 'notes' then d->>'notes' else notes end,
+          status = coalesce(nullif(d->>'status',''), status),
+          goal_id = case when d ? 'goal_id' then _own(uid, 'goals', _ref(refs, d->>'goal_id')) else goal_id end,
+          area_id = coalesce(aid, area_id)
+        where id = _own(uid, 'quests', _ref(refs, d->>'quest_id'))
+        returning id into new_id;
+        tgt := 'quests'; n_cmd := n_cmd + 1;
+
+      elsif k = 'inbox' then
+        -- Freier Text, den die Routine später einsortiert (z. B. aus dem Claude-Chat)
+        insert into inbox (user_id, text, source) values (uid, left(coalesce(d->>'text', ''), 4000), coalesce(d->>'source', 'claude-chat'))
+        returning id into new_id;
+        tgt := 'inbox'; n_created := n_created + 1;
+
       elsif k = 'frage' then
         -- Nur eine Rückfrage an den Nutzer, noch nichts angelegt
         null;
