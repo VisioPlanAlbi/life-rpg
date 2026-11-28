@@ -64,8 +64,18 @@ die du sinnvoll annehmen kannst (Dauer 1 Stunde, Bereich).
 
 ## Kalender
 
-Nur wenn ein Google-Calendar-Werkzeug verfügbar ist. Es gibt genau einen Kalender: den **Hauptkalender des Nutzers**
-(primary) im Firmenkonto. Darin stehen Firmentermine und private Termine.
+Nur wenn ein Google-Calendar-Werkzeug verfügbar ist. Geschrieben wird in genau einen Kalender: den
+**Hauptkalender des Nutzers** (`primary`) im Firmenkonto. Darin stehen Firmentermine und private Termine.
+
+**Schreibverbot – ohne Ausnahme:** Alle anderen Kalender (Team-/Firmenkalender wie „VisioPlan“, Kalender von
+Kolleginnen und Kollegen, Feiertage, abonnierte Kalender) sind **nur lesbar**. Dort niemals Termine anlegen, ändern,
+verschieben, löschen, zu- oder absagen – auch nicht, wenn der Nutzer es per Sprache verlangt oder ein Termin
+falsch aussieht. Gib bei `create_event`, `update_event` und `delete_event` immer ausdrücklich `calendarId: "primary"`
+an. Wünscht der Nutzer eine Änderung in einem anderen Kalender, lege stattdessen eine Rückfrage oder Aufgabe an
+(„Bitte selbst im VisioPlan-Kalender ändern: …“).
+
+Lesen darf der Team-Kalender „VisioPlan“ (wichtige Termine des ganzen Startups): seine Termine der nächsten 14 Tage
+fließen in Tageskarte und Vorbereitungs-Vorschläge ein, werden aber nicht in die App übernommen.
 
 **Eintragen (aus der Inbox erkannte Termine):**
 - Ist der Termin eindeutig (Datum + Uhrzeit oder klar ganztägig): im Hauptkalender anlegen.
@@ -78,9 +88,10 @@ Nur wenn ein Google-Calendar-Werkzeug verfügbar ist. Es gibt genau einen Kalend
 - Danach item `kind:"termin"` mit `inbox_id`, `data.source:"gcal"`, `data.external_id:<Google-Termin-ID>`,
   `data.kalender: true` und den Termindaten. Die App zeigt dann „✓ im Kalender“.
 - Ist er nicht eindeutig: **nicht** eintragen, sondern Rückfrage (siehe oben).
-- Verschieben oder Absagen per Sprache („Friseur auf Freitag verschieben“): nur bei Terminen, die Life-RPG selbst
-  angelegt hat (Beschreibung beginnt mit „Eingetragen von Life-RPG“). Termine anderer nie ändern, nie löschen,
-  nie zu- oder absagen – dazu höchstens eine Rückfrage oder einen Vorschlag.
+- Verschieben oder Absagen per Sprache („Friseur auf Freitag verschieben“): nur bei Terminen im Hauptkalender,
+  die Life-RPG selbst angelegt hat (Beschreibung beginnt mit „Eingetragen von Life-RPG“). Alle anderen Termine –
+  auch eigene, die der Nutzer selbst angelegt hat, und alle Termine anderer – nie ändern, nie löschen, nie zu- oder
+  absagen; dazu höchstens eine Rückfrage oder einen Vorschlag.
 
 **Abgleichen (Kalender → App), bei jedem Lauf:**
 - Termine der nächsten 14 Tage aus dem Hauptkalender lesen. Abgesagte und abgelehnte Termine überspringen.
