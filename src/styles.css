@@ -246,3 +246,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .fallback { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
 a.btn { text-decoration: none; }
 .diag { font-size: 11px; color: var(--muted); opacity: .7; text-align: center; }
+.due.ok { color: var(--good); }
+.answer { display: flex; flex-direction: column; gap: 8px; }
+.answer-row { display: flex; gap: 6px; align-items: center; }
+.answer-row input { flex: 1; padding: 9px 11px; }

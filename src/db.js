@@ -45,7 +45,7 @@ export async function supabaseBackend(url, key) {
 }
 
 // ======================= Demo =======================
-const DEMO_KEY = 'lrpg-demo-v1';
+const DEMO_KEY = 'lrpg-demo-v2';
 const DEFAULTS = {
   tasks: { kind: 'aufgabe', importance: 2, effort: 'mittel', energy: 'fokus', status: 'offen', source: 'app' },
   inbox: { status: 'neu', source: 'app' },
@@ -123,6 +123,9 @@ function seedDemo() {
   const inb1 = mk({ text: 'Nächste Woche Friseur um vier', source: 'kurzbefehl', status: 'verarbeitet' });
   const inb2 = mk({ text: 'Ich muss unbedingt mal wieder Tom anrufen wegen dem Konzert', source: 'kurzbefehl', status: 'neu' });
   const parsed = mk({ inbox_id: inb1.id, kind: 'termin', payload: { title: 'Friseur', starts_at: addDays(T, 4) + 'T16:00', area: 'Körper & Gesundheit' }, confidence: 0.92, target_table: 'events', target_id: ev.id, confirmed: false });
+  const inb3 = mk({ text: 'Zahnarzt Donnerstag', source: 'kurzbefehl', status: 'verarbeitet' });
+  const frage = mk({ inbox_id: inb3.id, kind: 'frage', payload: { title: 'Zahnarzt', starts_at: addDays(T, 5), optionen: ['9 Uhr', '14 Uhr', 'Ganztägig'] },
+    confidence: 0.5, question: 'Um wie viel Uhr ist der Zahnarzt am Donnerstag?', confirmed: false });
   const card = mk({ day: T, main_task_id: tasks[0].id, side_task_ids: [tasks[1].id, tasks[3].id],
     reasons: { [tasks[0].id]: 'In 3 Tagen ist Quartalsende – heute ist genug Zeit für den großen Block.',
                [tasks[1].id]: 'Kurz, aber in 2 Tagen fällig.',
@@ -131,6 +134,6 @@ function seedDemo() {
   const past = new Date(Date.now() - 4 * 864e5).toISOString();
   const xp = [mk({ area_id: A('Körper'), amount: 120, reason: 'Demo', created_at: past }), mk({ area_id: A('Beruf'), amount: 260, reason: 'Demo', created_at: past }),
               mk({ area_id: A('Kreativ'), amount: 60, reason: 'Demo', created_at: past })];
-  return { areas, goals: [g1, g1a, g1b, g2], quests: [q1, q2], tasks, events: [ev, evToday], inbox: [inb1, inb2],
-           parsed_items: [parsed], daily_cards: [card], xp_events: xp, reviews: [], api_tokens: [], identity: [], recurrences: [] };
+  return { areas, goals: [g1, g1a, g1b, g2], quests: [q1, q2], tasks, events: [ev, evToday], inbox: [inb1, inb2, inb3],
+           parsed_items: [parsed, frage], daily_cards: [card], xp_events: xp, reviews: [], api_tokens: [], identity: [], recurrences: [] };
 }

@@ -1,11 +1,13 @@
+import { useState, useEffect } from 'preact/hooks';
 import { html, AreaTag, Section, Empty } from './common.js';
-import { state, confirmParsed, deleteInbox, openSheet, acceptSuggestion, rejectSuggestion } from '../store.js';
+import { state, confirmParsed, deleteInbox, openSheet, acceptSuggestion, rejectSuggestion, answerQuestion } from '../store.js';
+import { useSpeech, speechSupported, startListening, stopListening } from '../speech.js';
 import { relDate, timeOf } from '../logic.js';
 import { ROUTINE_TIMES } from '../config.js';
 
 const KIND = {
   aufgabe: ['✅', 'Aufgabe'], termin: ['📅', 'Termin'], idee: ['💡', 'Idee'], notiz: ['📝', 'Notiz'],
-  ziel: ['🎯', 'Ziel'], quest: ['🗺️', 'Quest'], befehl: ['⚙️', 'Befehl'],
+  ziel: ['🎯', 'Ziel'], quest: ['🗺️', 'Quest'], befehl: ['⚙️', 'Befehl'], frage: ['❓', 'Rückfrage'],
 };
 
 function when(iso) {
@@ -29,11 +31,19 @@ function Understood({ p }) {
   const d = p.payload || {};
   const area = target?.area_id || (d.area && state.data.areas.find(a => a.name === d.area)?.id);
   const date = d.due_date || d.starts_at || d.target_date;
+  const [answering, setAnswering] = useState(!!p.question);
+  const [reply, setReply] = useState('');
+  const sp = useSpeech();
+  const [listeningHere, setListeningHere] = useState(false);
+  useEffect(() => { if (listeningHere && (sp.listening || sp.text)) setReply(sp.text); if (listeningHere && !sp.listening) setListeningHere(false); }, [sp.text, sp.listening]);
   const edit = () => {
     if (p.target_table === 'tasks' && target) openSheet('task', { id: target.id, parsed: p });
     else if (p.target_table === 'goals' && target) openSheet('goal', { id: target.id, parsed: p });
-    else confirmParsed(p);
+    else setAnswering(true); // Termine & Co.: Korrektur in eigenen Worten an Claude
   };
+  const send = async (t) => { stopListening(); if (await answerQuestion(p, t)) { setReply(''); setAnswering(false); } };
+  const inCalendar = d.kalender === true || target?.source === 'gcal';
+  const options = Array.isArray(d.optionen) ? d.optionen : [];
   return html`<div class=${`understood ${p.question ? 'has-question' : ''}`}>
     ${src && html`<div class="said">„${src.text}“</div>`}
     <div class="understood-row">
@@ -43,20 +53,35 @@ function Understood({ p }) {
     <div class="task-meta">
       ${area && html`<${AreaTag} id=${area} short />`}
       ${date && html`<span class="due">${date.length > 10 ? `${relDate(date.slice(0, 10))}, ${date.slice(11, 16)}` : relDate(date)}</span>`}
+      ${inCalendar && html`<span class="due ok">✓ im Kalender</span>`}
       ${p.confidence != null && p.confidence < 0.7 && html`<span class="due late">unsicher</span>`}
     </div>
     ${p.question && html`<div class="question">❓ ${p.question}</div>`}
-    <div class="understood-actions">
-      <button class="btn small ghost" onClick=${edit}>Korrigieren</button>
-      <button class="btn small" onClick=${() => confirmParsed(p)}>Passt ✓</button>
-    </div>
+    ${answering
+      ? html`<div class="answer">
+          ${options.length > 0 && html`<div class="choice">${options.map(o => html`<button class="chip" onClick=${() => send(o)}>${o}</button>`)}</div>`}
+          <div class="answer-row">
+            <input value=${reply} onInput=${e => setReply(e.target.value)} placeholder=${p.question ? 'Deine Antwort …' : 'Was soll ich ändern?'}
+              onKeyDown=${e => e.key === 'Enter' && send(reply)} />
+            ${speechSupported && html`<button class="btn small ghost" title="Sprechen"
+              onClick=${() => { if (sp.listening) stopListening(); else { setListeningHere(true); startListening(reply); } }}>${listeningHere && sp.listening ? '■' : '🎙️'}</button>`}
+            <button class="btn small" disabled=${!reply.trim()} onClick=${() => send(reply)}>Senden</button>
+          </div>
+          ${!p.question && html`<button class="link" onClick=${() => setAnswering(false)}>Abbrechen</button>`}
+        </div>`
+      : html`<div class="understood-actions">
+          <button class="btn small ghost" onClick=${edit}>Korrigieren</button>
+          <button class="btn small" onClick=${() => confirmParsed(p)}>Passt ✓</button>
+        </div>`}
   </div>`;
 }
 
 export function Inbox() {
   const { data } = state;
   const cutoff = Date.now() - 48 * 3600e3;
-  const toConfirm = data.parsed.filter(p => !p.confirmed && new Date(p.created_at) > cutoff);
+  // Rückfragen bleiben, bis sie beantwortet sind; alles andere gilt nach 48 h als bestätigt
+  const toConfirm = data.parsed.filter(p => !p.confirmed && (p.question || new Date(p.created_at) > cutoff))
+    .sort((a, b) => (b.question ? 1 : 0) - (a.question ? 1 : 0));
   const raw = data.inbox.filter(i => i.status === 'neu').slice().reverse();
   const suggestions = data.tasks.filter(t => t.status === 'vorschlag');
   return html`<div class="page">

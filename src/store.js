@@ -164,6 +164,18 @@ export async function capture(text) {
   } catch (e) { fail(e); return false; }
 }
 
+// Antwort auf eine Rückfrage von Claude: landet als Inbox-Eintrag mit Verweis auf die Frage
+export async function answerQuestion(p, text) {
+  const t = text.trim(); if (!t) return false;
+  try {
+    const row = await db().insert('inbox', { text: t, source: 'antwort', reply_to: p.id });
+    patchList('inbox', row);
+    await confirmParsed(p, { antwort: t });
+    toast('Antwort gespeichert – Claude kümmert sich beim nächsten Lauf darum.');
+    return true;
+  } catch (e) { fail(e); return false; }
+}
+
 export async function deleteInbox(item) {
   try { await db().remove('inbox', item.id); set({ data: { ...state.data, inbox: state.data.inbox.filter(x => x.id !== item.id) } }); }
   catch (e) { fail(e); }

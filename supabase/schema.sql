@@ -198,7 +198,11 @@ alter table public.tasks drop constraint if exists tasks_status_check;
 alter table public.tasks add constraint tasks_status_check
   check (status in ('offen','erledigt','irgendwann','geloescht','vorschlag'));
 
+-- Antworten auf Rückfragen von Claude hängen an der Frage
+alter table public.inbox add column if not exists reply_to uuid references public.parsed_items on delete set null;
+
 -- ---------- Indizes ---------------------------------------------------
+create unique index if not exists events_external on public.events (user_id, source, external_id) where external_id is not null;
 create index if not exists tasks_user_status on public.tasks (user_id, status);
 create index if not exists events_user_start on public.events (user_id, starts_at);
 create index if not exists inbox_user_status on public.inbox (user_id, status);
@@ -335,12 +339,16 @@ begin
     'irgendwann', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'titel', title, 'art', kind, 'area_id', area_id))
                from (select * from tasks where user_id = uid and status = 'irgendwann' order by created_at desc limit 50) x), '[]'),
     'termine', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'titel', title, 'start', to_char(starts_at at time zone 'Europe/Berlin', 'YYYY-MM-DD"T"HH24:MI'),
-                 'ganztags', all_day, 'area_id', area_id) order by starts_at)
+                 'ganztags', all_day, 'area_id', area_id, 'quelle', source, 'external_id', external_id) order by starts_at)
                from events where user_id = uid and starts_at >= (today - 1)::timestamp at time zone 'Europe/Berlin'
                  and starts_at < (today + 30)::timestamp at time zone 'Europe/Berlin'), '[]'),
-    'inbox_neu', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'text', text, 'quelle', source,
-                 'erfasst', to_char(created_at at time zone 'Europe/Berlin', 'YYYY-MM-DD"T"HH24:MI')) order by created_at)
-               from inbox where user_id = uid and status = 'neu'), '[]'),
+    'inbox_neu', coalesce((select jsonb_agg(jsonb_build_object('id', i.id, 'text', i.text, 'quelle', i.source,
+                 'erfasst', to_char(i.created_at at time zone 'Europe/Berlin', 'YYYY-MM-DD"T"HH24:MI'),
+                 'antwort_auf', case when p.id is null then null else jsonb_build_object(
+                    'frage', p.question, 'art', p.kind, 'vorher', p.payload,
+                    'urspruenglicher_text', (select text from inbox o where o.id = p.inbox_id)) end) order by i.created_at)
+               from inbox i left join parsed_items p on p.id = i.reply_to
+               where i.user_id = uid and i.status = 'neu'), '[]'),
     'korrekturen', coalesce((select jsonb_agg(jsonb_build_object('art', kind, 'vorher', payload, 'korrektur', correction))
                from (select * from parsed_items where user_id = uid and correction is not null order by created_at desc limit 25) x), '[]'),
     'erledigt_7_tage', coalesce((select jsonb_agg(jsonb_build_object('titel', title, 'area_id', area_id, 'am', completed_at::date))
@@ -392,14 +400,29 @@ begin
         tgt := 'tasks'; n_created := n_created + 1;
 
       elsif k = 'termin' then
-        insert into events (user_id, area_id, title, starts_at, ends_at, all_day, location, notes, source)
+        -- Mit external_id (Google-Kalender-ID) wird ein vorhandener Termin aktualisiert statt doppelt angelegt
+        insert into events (user_id, area_id, title, starts_at, ends_at, all_day, location, notes, source, external_id)
         values (uid, aid, coalesce(nullif(d->>'title',''), 'Termin'),
                 case when length(d->>'starts_at') = 10 then (d->>'starts_at')::date::timestamp at time zone 'Europe/Berlin'
                      else (d->>'starts_at')::timestamp at time zone 'Europe/Berlin' end,
-                case when coalesce(d->>'ends_at','') = '' then null else (d->>'ends_at')::timestamp at time zone 'Europe/Berlin' end,
-                length(d->>'starts_at') = 10, d->>'location', d->>'notes', coalesce(d->>'source', 'inbox'))
+                case when coalesce(d->>'ends_at','') = '' then null
+                     when length(d->>'ends_at') = 10 then (d->>'ends_at')::date::timestamp at time zone 'Europe/Berlin'
+                     else (d->>'ends_at')::timestamp at time zone 'Europe/Berlin' end,
+                length(d->>'starts_at') = 10, d->>'location', d->>'notes', coalesce(d->>'source', 'inbox'), nullif(d->>'external_id',''))
+        on conflict (user_id, source, external_id) where external_id is not null
+        do update set title = excluded.title, starts_at = excluded.starts_at, ends_at = excluded.ends_at,
+                      all_day = excluded.all_day, location = excluded.location,
+                      area_id = coalesce(excluded.area_id, events.area_id)
         returning id into new_id;
         tgt := 'events'; n_created := n_created + 1;
+
+      elsif k = 'termin_entfernt' then
+        -- Termin wurde im Kalender gelöscht oder abgesagt
+        delete from events where user_id = uid and source = coalesce(d->>'source', 'gcal') and external_id = d->>'external_id';
+
+      elsif k = 'frage' then
+        -- Nur eine Rückfrage an den Nutzer, noch nichts angelegt
+        null;
 
       elsif k = 'ziel' then
         insert into goals (user_id, parent_id, area_id, year, title, outcome, target_date)

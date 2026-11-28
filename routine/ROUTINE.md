@@ -12,13 +12,15 @@ Umgebungsvariablen oder `~/.life-rpg/agent.json` – nie ausgeben, nie in Dateie
 1. **Stand lesen:** `python routine/lifeagent.py context` → JSON mit `heute`, `jetzt`, `bereiche`,
    `ziele`, `quests`, `offene_aufgaben`, `termine`, `inbox_neu`, `korrekturen`, `xp_30_tage`,
    `vorschlaege_offen`, `bekannte_quellen`, `karte_heute_existiert` u. a.
-2. **Inbox einsortieren** (Regeln unten) für jeden Eintrag in `inbox_neu`.
-3. **Meeting-Transkripte** im Mail-Postfach auswerten (Abschnitt unten), wenn ein Gmail-Werkzeug verfügbar ist.
-4. **Tageskarte** erstellen – nur beim Morgenlauf (vor 10 Uhr) oder wenn `karte_heute_existiert` false ist.
-5. **Alles in EINEM Aufruf schreiben:** JSON nach `routine/out.json` (wird nicht versioniert) und
+2. **Inbox einsortieren** (Regeln unten) für jeden Eintrag in `inbox_neu`. Einträge mit `antwort_auf`
+   sind Antworten des Nutzers auf deine Rückfragen – setze die ursprüngliche Absicht mit der Antwort um.
+3. **Kalender** abgleichen und neue Termine eintragen (Abschnitt „Kalender“), wenn ein Google-Calendar-Werkzeug verfügbar ist.
+4. **Meeting-Transkripte** im Mail-Postfach auswerten (Abschnitt unten), wenn ein Gmail-Werkzeug verfügbar ist.
+5. **Tageskarte** erstellen – nur beim Morgenlauf (vor 10 Uhr) oder wenn `karte_heute_existiert` false ist.
+6. **Alles in EINEM Aufruf schreiben:** JSON nach `routine/out.json` (wird nicht versioniert) und
    `python routine/lifeagent.py apply routine/out.json`. Antwort prüfen: Stehen Einträge unter
    `fehler`, korrigiere sie und schreibe nur diese erneut.
-6. Kurzes Protokoll als letzte Ausgabe: wie viele Einträge sortiert, Vorschläge, Tageskarte ja/nein.
+7. Kurzes Protokoll als letzte Ausgabe: wie viele Einträge sortiert, Termine eingetragen, Vorschläge, Rückfragen, Tageskarte ja/nein.
 
 ## Inbox einsortieren
 
@@ -49,6 +51,55 @@ Regeln:
 - Jedes item trägt `inbox_id` des Ursprungs und eine `ref` (z. B. `"a1"`), damit spätere items im selben Aufruf darauf
   verweisen können (z. B. Quest `ref:"q1"` und Aufgabe mit `quest_id:"q1"`).
 
+## Rückfragen
+
+Lieber einmal kurz nachfragen als falsch eintragen. Eine Rückfrage ist ein item `kind:"frage"` mit `inbox_id`,
+`question` (ein kurzer Satz) und in `data` der bisherige Stand plus optional `optionen` – 2 bis 4 Antwort-Knöpfe,
+z. B. `["9 Uhr", "14 Uhr", "Ganztägig"]` oder `["Ja, eintragen", "Nein"]`. Die Antwort kommt beim nächsten Lauf
+als Inbox-Eintrag mit `antwort_auf` zurück.
+
+Frag nach bei: Termin ohne Uhrzeit (außer klar ganztägig wie Geburtstag oder Urlaub), mehrdeutigem Datum,
+unklarer Person oder wenn ein neuer Termin mit einem bestehenden kollidiert. Nicht nachfragen bei Kleinigkeiten,
+die du sinnvoll annehmen kannst (Dauer 1 Stunde, Bereich).
+
+## Kalender
+
+Nur wenn ein Google-Calendar-Werkzeug verfügbar ist. Es gibt genau einen Kalender: den **Hauptkalender des Nutzers**
+(primary) im Firmenkonto. Darin stehen Firmentermine und private Termine.
+
+**Eintragen (aus der Inbox erkannte Termine):**
+- Ist der Termin eindeutig (Datum + Uhrzeit oder klar ganztägig): im Hauptkalender anlegen.
+  - **Private Termine** (alle Bereiche außer Beruf & Karriere): Sichtbarkeit **privat** (`visibility: private`),
+    damit Kollegen nur „Beschäftigt“ sehen. Berufliche Termine mit Standard-Sichtbarkeit.
+  - Dauer 1 Stunde, wenn nichts gesagt wurde. Ort übernehmen, falls genannt.
+  - Erinnerungen: Pop-up 60 Minuten vorher; bei Terminen vor 10 Uhr zusätzlich am Vorabend (Pop-up 720 Minuten vorher).
+  - Beschreibung: „Eingetragen von Life-RPG“ plus der Originalsatz.
+  - Keine Gäste einladen, keine Videokonferenz anlegen, keine Einladungen verschicken.
+- Danach item `kind:"termin"` mit `inbox_id`, `data.source:"gcal"`, `data.external_id:<Google-Termin-ID>`,
+  `data.kalender: true` und den Termindaten. Die App zeigt dann „✓ im Kalender“.
+- Ist er nicht eindeutig: **nicht** eintragen, sondern Rückfrage (siehe oben).
+- Verschieben oder Absagen per Sprache („Friseur auf Freitag verschieben“): nur bei Terminen, die Life-RPG selbst
+  angelegt hat (Beschreibung beginnt mit „Eingetragen von Life-RPG“). Termine anderer nie ändern, nie löschen,
+  nie zu- oder absagen – dazu höchstens eine Rückfrage oder einen Vorschlag.
+
+**Abgleichen (Kalender → App), bei jedem Lauf:**
+- Termine der nächsten 14 Tage aus dem Hauptkalender lesen. Abgesagte und abgelehnte Termine überspringen.
+- Für jeden Termin ein item `kind:"termin"` ohne `inbox_id`, mit `data.source:"gcal"`, `data.external_id:<ID>`,
+  Titel, Start, Ende, Ort und passendem Bereich (Firmentermine meist Beruf & Karriere). Bestehende werden dabei
+  automatisch aktualisiert, nicht doppelt angelegt.
+- Termine aus `termine` mit `quelle:"gcal"`, die es im Kalender nicht mehr gibt: item `kind:"termin_entfernt"`
+  mit `data.external_id`.
+- Private Details aus Firmenterminen (Beschreibungen, Teilnehmerlisten) nicht übernehmen – nur Titel, Zeit, Ort.
+
+**Mitdenken wie eine gute Assistenz:**
+- Termine in den nächsten 1–3 Tagen, die Vorbereitung brauchen (Kundentermine, Präsentationen, Arzt mit Unterlagen,
+  Reisen, Geburtstage mit Geschenk): einen **Vorschlag** anlegen – item `kind:"aufgabe"` mit `data.status:"vorschlag"`,
+  `data.source:"gcal-prep"`, `data.external_id:"prep#<Termin-ID>"` (verhindert Doppelte), Fälligkeit am Tag vor dem
+  Termin, `notes` mit Termin und Uhrzeit. Bei Routineterminen (Daily, Jour fixe) keine Vorschläge.
+- Termine von morgen, die Vorbereitung brauchen, erwähnst du in der heutigen Tageskarte (`summary`) mit einer kurzen
+  Frage, z. B. „Morgen 10 Uhr Kunde X – Angebot liegt bereit?“
+- Volle Kalendertage berücksichtigt die Tageskarte (siehe dort).
+
 ## Meeting-Transkripte aus dem Mail-Postfach
 
 Nur wenn ein Gmail-Werkzeug verfügbar ist. Sonst überspringen.
@@ -72,7 +123,9 @@ Punkte = Wichtigkeit · (1 + Dringlichkeit + Zielbezug + Vernachlässigung) · P
 - **Dringlichkeit:** überfällig = 3; in 0–3 Tagen fällig = 3 − 0,75 · Tage; in 4–7 Tagen = 0,3; sonst 0.
 - **Zielbezug:** +0,5, wenn die Aufgabe (oder ihre Quest) an einem Ziel hängt.
 - **Vernachlässigung:** bis +0,5 für Bereiche mit wenig XP in `xp_30_tage`.
-- **Passung:** Wochenende → private Bereiche bevorzugen, Beruf nur wenn dringend. Viele Termine heute → eher kurze Aufgaben.
+- **Passung:** Wochenende → private Bereiche bevorzugen, Beruf nur wenn dringend. Viele Termine heute (aus `termine`
+  bzw. dem Kalender) → eher kurze Aufgaben; ein freier Block von 2+ Stunden → die lange Fokus-Aufgabe dort einplanen
+  und die Lücke in der Begründung nennen („Zwischen 13 und 16 Uhr ist frei“).
 - Nebenquests aus **anderen Bereichen** als die Hauptquest und untereinander.
 - Nicht dieselbe Hauptquest wie gestern, außer sie ist überfällig oder heute fällig.
 - Du darfst begründet von den Punkten abweichen.
